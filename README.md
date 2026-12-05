@@ -263,7 +263,7 @@ Each part has a `state`: the checks and probes `ran`, `none` or `not-run`; each 
 - A server without `recipe-run` state shows `"setup":"not-eeploi"`, what eeploi did and the base: no checks and no probes.
 - A server whose last good `recipe-run` was before 1.2.0 has no kept set yet: "none kept".
 - A kept set that fails its checks, is of another release than the last good run, was kept for another OS than `os-release` names, or for another provider than `recipes.conf` names: what eeploi did and the base, and the checks and probes are `not-run`, with the reason. Exit `1`.
-- A `recipes.conf` that can't be used: the same for the checks only; the probes take no values and still run.
+- A `recipes.conf` that can't be used: the same for the checks only; the probes take no values and still run, and their provider can't be checked.
 
 Exit `0`: the report is whole, whether the checks pass or not. `1`: the checks or probes could not run. `64`: refused (an argument, a state or lock it can't trust, a `recipe-run` that keeps running).
 

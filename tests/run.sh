@@ -2637,6 +2637,9 @@ absent "kept for another provider: no probe ran" '"port 10022"'
 RSTATE="$WORK/recipes-otherprovider" report fails "kept for another provider: what eeploi did still" '"values":{"state":"ok","DEPLOY_USER":"eeploi","SSH_PORT":"10022","PHP":"8.4","PROVIDER":"hetzner"},'
 recipes_dir repnoprov 'DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\n'
 ETC_DIR="$WORK/etc-recipes-repnoprov" report fails "no PROVIDER: unreadable, the checks not run" '"values":{"state":"unreadable"}'
+# Without a usable recipes.conf the provider is unknown: the checks don't run, the probes still do.
+ETC_DIR="$WORK/etc-recipes-repnoprov" RSTATE="$WORK/recipes-otherprovider" report fails "no PROVIDER, another provider's set: checks not run" "$(not_run checks "$WORK/etc-recipes-repnoprov/recipes.conf can't be used (recipe-run says why)")"
+has "no PROVIDER, another provider's set: the probes still run" '"port 10022"'
 kset newerstate "first 2026-11-01T08:00:00Z\nran 2026-11-22T10:00:00Z\nrelease 0.4.1\n"
 RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: checks not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
 RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: probes not run" "$(not_run probes 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
