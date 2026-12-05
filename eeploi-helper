@@ -1220,27 +1220,27 @@ report_json() {
 }
 
 # server-usage: how full the server is, in bytes: each disk, memory and swap. It reads only, needs no
-# network and never waits for recipe-run's lock: it answers within a second, or with unknown.
-# D-45: df and /proc/meminfo only, never du; a df that hangs is stopped after 5 seconds.
-USAGE_NUM_RE='^(0|[1-9][0-9]{0,17})$'
+# network and never waits for recipe-run's lock, so it answers within a second.
+# D-45: df and /proc/meminfo only, never du; a df that hangs is stopped after 5 seconds: disks unknown.
 
 # usage_disks: U_DISKS_STATE (ok, or unknown when df fails) and U_DISKS, a JSON object per filesystem,
 # comma-separated: mount, total, used, free (what df calls available), inodes_used and inodes_free (null
 # on a filesystem without inodes). Only local filesystems on a device: a source under /dev/, never a
 # loop device (so no tmpfs, overlay or snap). A mount that isn't printable ASCII is left out.
 usage_disks() {
-  local text source size used avail iused ifree mount sep='' mount_re='^/[ -~]*$'
+  local text source size used avail iused ifree mount row sep='' mount_re='^/[ -~]*$' num_re='^(0|[1-9][0-9]{0,17})$'
   U_DISKS_STATE=unknown U_DISKS=''
   text=$(report_read df timeout -k 1 5 df -l -B1 --output=source,size,used,avail,iused,iavail,target) || return 0
   U_DISKS_STATE=ok
   # The mount last, so a space in it stays.
   while read -r source size used avail iused ifree mount; do
     [[ $source == /dev/* && $source != /dev/loop* ]] || continue
-    [[ $size =~ $USAGE_NUM_RE && $used =~ $USAGE_NUM_RE && $avail =~ $USAGE_NUM_RE && $mount =~ $mount_re ]] || continue
-    [[ $iused =~ $USAGE_NUM_RE ]] || iused=null
-    [[ $ifree =~ $USAGE_NUM_RE ]] || ifree=null
-    U_DISKS="$U_DISKS$sep$(printf '{"mount":%s,"total":%s,"used":%s,"free":%s,"inodes_used":%s,"inodes_free":%s}' \
-      "$(json "$mount")" "$size" "$used" "$avail" "$iused" "$ifree")"
+    [[ $size =~ $num_re && $used =~ $num_re && $avail =~ $num_re && $mount =~ $mount_re ]] || continue
+    [[ $iused =~ $num_re ]] || iused=null
+    [[ $ifree =~ $num_re ]] || ifree=null
+    printf -v row '{"mount":%s,"total":%s,"used":%s,"free":%s,"inodes_used":%s,"inodes_free":%s}' \
+      "$(json "$mount")" "$size" "$used" "$avail" "$iused" "$ifree"
+    U_DISKS="$U_DISKS$sep$row"
     sep=','
   done <<< "$text"
 }
@@ -1248,6 +1248,7 @@ usage_disks() {
 # usage_memory: U_MEMORY and U_SWAP, JSON objects (usage_part), from MemTotal, MemAvailable, SwapTotal
 # and SwapFree in /proc/meminfo, parsed line by line.
 usage_memory() {
+  # At most 15 digits: kB times 1024 stays well inside bash's 64-bit numbers.
   local text key value unit mem_total='' mem_avail='' swap_total='' swap_free='' kb_re='^(0|[1-9][0-9]{0,14})$'
   if text=$(report_read meminfo cat /proc/meminfo); then
     while read -r key value unit; do
@@ -1277,7 +1278,7 @@ usage_part() {
 
 # usage_json: the usage, as JSON.
 usage_json() {
-  printf '{"disks":{"state":%s,"disks":[%s]},"memory":%s,"swap":%s}\n' "$(json "$U_DISKS_STATE")" "$U_DISKS" "$U_MEMORY" "$U_SWAP"
+  printf '{"disks":{"state":"%s","disks":[%s]},"memory":%s,"swap":%s}\n' "$U_DISKS_STATE" "$U_DISKS" "$U_MEMORY" "$U_SWAP"
 }
 
 # server-reboot: a clean reboot a few seconds after the call answers, never in the middle of a
@@ -2622,10 +2623,10 @@ case "$command" in
     else REP_OS=unknown
     fi
     report_base
-    # Parts 2 and the probes: ran, none (nothing to run) or not-run (they can't run here: exit 1).
+    # The checks and the probes: ran, none (nothing to run) or not-run (they can't run here: exit 1).
     REP_CHECKS=ran REP_CHECKS_WHY='' REP_PROBES=ran REP_PROBES_WHY='' K_RELEASE='' K_TARGET='' K_PATH=() REP_EXIT=0
     if [ -z "$R_LAST" ]; then
-      # D-33: a server without recipe-run state gets part 1 and the base only.
+      # D-33: a server without recipe-run state gets what eeploi did and the base only.
       REP_SETUP=not-eeploi REP_CHECKS=none REP_PROBES=none REP_CHECKS_WHY="not set up by eeploi"
     else
       REP_SETUP=eeploi

@@ -2466,8 +2466,9 @@ report() {
   shift 3
   ETC_DIR=${ETC_DIR:-$WORK/etc-recipes-rep} RSTATE=${RSTATE:-$WORK/recipes-rep} REP=${REP-$WORK/rep-sys} "$kind" "$name" "$text" server-report "$@"
 }
-# not_run <what>: the JSON of checks or probes not run, up to the reason.
-not_run() { printf '"%s":{"state":"not-run","reason":"%s' "$1" "$2"; }
+# not_run <what> <reason> [<open>]: the JSON of checks or probes not run, with the whole reason; with
+# open, the reason may go on (a reason that ends in a path the test doesn't repeat).
+not_run() { printf '"%s":{"state":"not-run","reason":"%s%s' "$1" "$2" "$([ -n "${3:-}" ] || echo '"')"; }
 report ok "what eeploi did: the helper" "{\"helper\":\"$CUR\",\"setup\":\"eeploi\",\"recipes\":{\"release\":\"0.4.0\",\"last_run\":\"2026-11-22T10:00:00Z\",\"first_run\":\"2026-11-01T08:00:00Z\",\"steps\":[{\"marker\":\"always\",\"path\":\"stack/00-apt-retries.sh\"},{\"marker\":\"always\",\"path\":\"stack/07-updates.sh\"}]},\"os\":\"ubuntu 26.04\",\"kernel\":\"6.8.0-41-generic\",\"uptime\":\"3 days 4 hours 5 minutes\",\"uptime_seconds\":273900,\"values\":{\"state\":\"ok\",\"DEPLOY_USER\":\"eeploi\",\"SSH_PORT\":\"10022\",\"PHP\":\"8.4\"},"
 report ok "logged" "log: eeploi-helper: eeploi: server-report"
 report ok "the checks, run after the values, from /, with a clean environment" '"checks":{"state":"ran","reason":"","release":"0.4.0","target":"hetzner ubuntu-26.04","results":[{"state":"ok","path":"stack/00-apt-retries.check.sh","notes":["user eeploi port 10022 home /root in /"]},{"state":"failed","path":"stack/09-logs.check.sh","notes":["root has a password (set after the first boot)","false"]}]}'
@@ -2482,7 +2483,7 @@ report lacks "never a listen address" "192.0.2.10"
 report lacks "never a process id" "pid="
 report lacks "a unit name it can't show is left out" "bad|unit"
 report lacks "no install date" "installed on"
-report lacks "no install date" '"installed'
+report lacks "no install date field" '"installed'
 REP='' report ok "without what the system shows: unknown" '"kernel":"unknown","uptime":"unknown","uptime_seconds":null,'
 REP='' report ok "failed units and ports unknown" '"failed_units":{"state":"unknown","units":[]},"ports":{"state":"unknown","ports":[]}'
 mkdir -p "$WORK/rep-sys-none"
@@ -2569,9 +2570,9 @@ for bad in writable:"untrusted kept file: $K-writable/kept/stack/04-ssh.probe.sh
   shortsha:"invalid line in $K-shortsha/kept/list" \
   missing:"untrusted kept file: $K-missing/kept/stack/05-ufw.probe.sh"; do
   name=${bad%%:*} why=${bad#*:}
-  RSTATE="$K-$name" report fails "kept set ($name): checks not run, the reason" "$(not_run checks "$why")"
+  RSTATE="$K-$name" report fails "kept set ($name): checks not run, the reason" "$(not_run checks "$why" open)"
   absent "kept set ($name): no check ran" '"path":"stack/00-apt-retries.check.sh"'
-  RSTATE="$K-$name" report fails "kept set ($name): probes not run" "$(not_run probes "$why")"
+  RSTATE="$K-$name" report fails "kept set ($name): probes not run" "$(not_run probes "$why" open)"
   absent "kept set ($name): no probe ran" '"port 10022"'
   RSTATE="$K-$name" report fails "kept set ($name): what eeploi did and the base still" '"recipes":{"release":"0.4.0",'
   has "kept set ($name): the base still" '{"port":10022,"processes":["sshd"]}'
@@ -2584,22 +2585,22 @@ rm "$WORK/etc-recipes-repnone/recipes.conf"
 recipes_dir repbad "DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\nAPP_KEY=$SECRET\n"
 recipes_dir repother 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\n'
 ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the checks not run" '"values":{"state":"none"}'
-ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the reason" "$(not_run checks "no $WORK/etc-recipes-repnone/recipes.conf")\""
+ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the reason" "$(not_run checks "no $WORK/etc-recipes-repnone/recipes.conf")"
 ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the probes still run" '{"name":"ssh","state":"ok"'
-ETC_DIR="$WORK/etc-recipes-repbad" report fails "a bad recipes.conf: the checks not run" "$(not_run checks "$WORK/etc-recipes-repbad/recipes.conf can't be used (recipe-run says why)")\""
+ETC_DIR="$WORK/etc-recipes-repbad" report fails "a bad recipes.conf: the checks not run" "$(not_run checks "$WORK/etc-recipes-repbad/recipes.conf can't be used (recipe-run says why)")"
 ETC_DIR="$WORK/etc-recipes-repbad" report fails "a bad recipes.conf: unreadable" '"values":{"state":"unreadable"}'
 absent "a bad recipes.conf: its line never shown" "$SECRET"
 ETC_DIR="$WORK/etc-recipes-repother" report fails "recipes.conf of another deploy user: not run" '"values":{"state":"unreadable"}'
 printf 'NAME=x\n' > "$WORK/os-release-none"
-OSREL="$WORK/os-release-none" report fails "no OS: the checks not run" "$(not_run checks "os-release can't be read")\""
+OSREL="$WORK/os-release-none" report fails "no OS: the checks not run" "$(not_run checks "os-release can't be read")"
 OSREL="$WORK/os-release-none" report fails "no OS: unknown" '"os":"unknown",'
-OSREL="$WORK/os-release-none" report fails "no OS: the probes not run either" "$(not_run probes "os-release can't be read")\""
+OSREL="$WORK/os-release-none" report fails "no OS: the probes not run either" "$(not_run probes "os-release can't be read")"
 
 echo "== server-report: the kept set fits this server"
 report ok "kept for this OS: the checks and probes run" '{"name":"ssh","state":"ok"'
 printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$WORK/os-release-2404"
-OSREL="$WORK/os-release-2404" report fails "kept for another OS: the checks not run" "$(not_run checks 'the kept set is for ubuntu-26.04, this server is ubuntu-24.04')\""
-OSREL="$WORK/os-release-2404" report fails "kept for another OS: the probes not run" "$(not_run probes 'the kept set is for ubuntu-26.04, this server is ubuntu-24.04')\""
+OSREL="$WORK/os-release-2404" report fails "kept for another OS: the checks not run" "$(not_run checks 'the kept set is for ubuntu-26.04, this server is ubuntu-24.04')"
+OSREL="$WORK/os-release-2404" report fails "kept for another OS: the probes not run" "$(not_run probes 'the kept set is for ubuntu-26.04, this server is ubuntu-24.04')"
 absent "kept for another OS: no probe ran" '"port 10022"'
 OSREL="$WORK/os-release-2404" report fails "kept for another OS: what eeploi did still" '"os":"ubuntu 24.04",'
 # The provider isn't on the server: a set kept for another provider runs.
@@ -2607,11 +2608,11 @@ kset otherprovider "$REP_STATE"
 sed 's/^target .*/target other ubuntu-26.04/' "$WORK/recipes-otherprovider/kept/list" > "$WORK/kept-list" && mv "$WORK/kept-list" "$WORK/recipes-otherprovider/kept/list"
 RSTATE="$WORK/recipes-otherprovider" report ok "the provider isn't checked on the server" '{"name":"ssh","state":"ok"'
 kset newerstate "first 2026-11-01T08:00:00Z\nran 2026-11-22T10:00:00Z\nrelease 0.4.1\n"
-RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: checks not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')\""
-RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: probes not run" "$(not_run probes 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')\""
+RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: checks not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
+RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: probes not run" "$(not_run probes 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
 absent "a kept set of another release: no check ran" '"path":"stack/00-apt-retries.check.sh"'
 kset olderstate "ran 2026-11-22T10:00:00Z\nrelease 0.3.0\n"
-RSTATE="$WORK/recipes-olderstate" report fails "a kept set newer than the state: not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.3.0')\""
+RSTATE="$WORK/recipes-olderstate" report fails "a kept set newer than the state: not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.3.0')"
 
 echo "== server-report: one at a time with recipe-run"
 kset replock "$REP_STATE"
@@ -2661,8 +2662,8 @@ check "logged once" test "$(grep -c '^log: ' <<< "$OUT")" -eq 1
 for not_disk in /run /snap/core/1 /var/lib/docker /dev\" /mnt/odd /mnt/bad /mnt/zero; do
   usage lacks "no disk: $not_disk" "\"mount\":\"$not_disk"
 done
-usage lacks "nothing runs, nothing written" "run: "
 usage lacks "nothing written" "write: "
+nothing_ran server-usage
 # Never waits for recipe-run: a lock that is taken doesn't hold it up.
 RSTATE="$WORK/recipes-replock" RRES="$WORK/results-locked" usage ok "a recipe-run that runs: answers all the same" '"disks":{"state":"ok"'
 absent "never takes recipe-run's lock" "lock: "
