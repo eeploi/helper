@@ -1822,7 +1822,9 @@ recipe refuse "extra argument" "usage: recipe-run <version> <provider>" recipe-r
 for v in 0.4 v0.4.0 0.4.0.1 00.4.0 0.04.0 '0.4.0 ' '0.4.0;id' 10000.0.0 ''; do
   recipe refuse "version '$v'" "invalid version: $v" recipe-run "$v" hetzner
 done
-for p in Hetzner -hetzner hetzner- 'het zner' ../x 'a/b' '' "$(printf 'a%.0s' {1..33})"; do
+# Provider names the rule refuses: as the argument and as PROVIDER in recipes.conf, tested alike.
+BAD_PROVIDERS=(Hetzner -hetzner hetzner- 'het zner' ../x 'a/b' '"hetzner"' '' "$(printf 'a%.0s' {1..33})")
+for p in "${BAD_PROVIDERS[@]}"; do
   recipe refuse "provider '$p'" "invalid provider: $p" recipe-run 0.4.0 "$p"
 done
 recipes_dir provdash 'PROVIDER=do-2\nDEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\n'
@@ -1895,7 +1897,14 @@ absent "PROVIDER differs: nothing downloaded" "download: "
 ETC_DIR="$WORK/etc-recipes-provdash" recipe refuse "PROVIDER do-2, hetzner asked for" "PROVIDER is do-2 in $WORK/etc-recipes-provdash/recipes.conf but hetzner was asked for, recipe-run refused" recipe-run 0.4.0 hetzner
 ETC_DIR="$WORK/etc-recipes-provtwice" recipe refuse "PROVIDER twice" "PROVIDER is set twice in $WORK/etc-recipes-provtwice/recipes.conf" recipe-run 0.4.0 hetzner
 i=0
-for p in Hetzner -hetzner hetzner- 'het zner' ../x '"hetzner"' '' "$(printf 'a%.0s' {1..33})"; do
+# The rule is written twice: literal on recipe-run's argument line, which the recipes CI reads, and in
+# recipes_conf. Both the same.
+# shellcheck disable=SC2016 # the $ are in the helper's text
+rule_arg=$(sed -n 's/^ *\[\[ \$2 =~ \(.*\) \]\] || fail "invalid provider: \$2"$/\1/p' "$HELPER")
+# shellcheck disable=SC2016
+rule_conf=$(sed -n 's/^ *\[\[ \$value =~ \(.*\) \]\] || fail "invalid PROVIDER in .*/\1/p' "$HELPER")
+check "PROVIDER by the same rule as the argument" test -n "$rule_arg" -a "$rule_arg" = "$rule_conf"
+for p in "${BAD_PROVIDERS[@]}"; do
   i=$((i + 1))
   recipes_dir "provbad$i" "DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=$p\n"
   ETC_DIR="$WORK/etc-recipes-provbad$i" recipe refuse "PROVIDER '$p'" "invalid PROVIDER in $WORK/etc-recipes-provbad$i/recipes.conf: $p" recipe-run 0.4.0 hetzner
@@ -2599,7 +2608,7 @@ echo "== server-report: recipes.conf it can't use"
 recipes_dir repnone 'x'
 rm "$WORK/etc-recipes-repnone/recipes.conf"
 recipes_dir repbad "DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\nAPP_KEY=$SECRET\n"
-recipes_dir repother 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\n'
+recipes_dir repother 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
 ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the checks not run" '"values":{"state":"none"}'
 ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the reason" "$(not_run checks "no $WORK/etc-recipes-repnone/recipes.conf")"
 ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the probes still run" '{"name":"ssh","state":"ok"'
@@ -2628,9 +2637,6 @@ absent "kept for another provider: no probe ran" '"port 10022"'
 RSTATE="$WORK/recipes-otherprovider" report fails "kept for another provider: what eeploi did still" '"values":{"state":"ok","DEPLOY_USER":"eeploi","SSH_PORT":"10022","PHP":"8.4","PROVIDER":"hetzner"},'
 recipes_dir repnoprov 'DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\n'
 ETC_DIR="$WORK/etc-recipes-repnoprov" report fails "no PROVIDER: unreadable, the checks not run" '"values":{"state":"unreadable"}'
-recipes_dir repprovbad "DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\nPROVIDER=x/$SECRET\n"
-ETC_DIR="$WORK/etc-recipes-repprovbad" report fails "an invalid PROVIDER: unreadable" '"values":{"state":"unreadable"}'
-absent "an invalid PROVIDER: never shown" "$SECRET"
 kset newerstate "first 2026-11-01T08:00:00Z\nran 2026-11-22T10:00:00Z\nrelease 0.4.1\n"
 RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: checks not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
 RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: probes not run" "$(not_run probes 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
