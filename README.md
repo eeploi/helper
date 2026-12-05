@@ -252,7 +252,7 @@ One call shows how a server eeploi built is set up, as JSON. It takes no argumen
 
 A check or probe is stopped after 60 seconds and fails past 64 KB of output. Before anything runs, every folder and file of the kept set must be root-owned and not writable by others, and every file must match the SHA-256 in the set's list.
 
-Each part has a `state` (`ok`, `failed`, `not-installed`, `not-run`, `none`, `unknown`). The checks, for example:
+Each part has a `state`: the checks and probes `ran`, `none` or `not-run`; each check `ok` or `failed`; each probe `ok`, `failed` or `not-installed`; the values `ok`, `none` or `unreadable`; failed units and ports `ok` or `unknown`. The checks, for example:
 
 ```json
 "checks":{"state":"ran","reason":"","release":"0.4.0","target":"hetzner ubuntu-26.04","results":[
@@ -283,7 +283,7 @@ sudo eeploi-helper server-usage
 
 How full the server is, in bytes. It reads only: no `du`, no lock, nothing written, so it answers within a second.
 
-- **Disks:** each local filesystem on a device (`df -l`: a source under `/dev/`, never a loop device, so no tmpfs, overlay or snap), with its mount, `total`, `used`, `free` (what `df` calls available: the reserved blocks are left out) and inodes used and free (`null` on a filesystem without inodes, such as the EFI partition). A mount that isn't printable ASCII is left out. When `df` fails or takes more than 5 seconds, the state is `unknown` and the list empty.
+- **Disks:** each local filesystem of a disk type (`df -l -t`: ext2, ext3, ext4, xfs, btrfs, zfs, vfat; never a loop device, so no tmpfs, overlay, snap or FUSE mount), with its mount, `total`, `used`, `free` (what `df` calls available: the reserved blocks are left out) and inodes used and free (`null` on a filesystem without inodes, such as the EFI partition or ZFS). A mount with a byte that isn't printable ASCII is left out; `df` itself shows a control character as `?`. When `df` fails or takes more than 5 seconds, the state is `unknown` and the list empty.
 - **Memory and swap:** from `/proc/meminfo`. Memory: `MemTotal`, `MemAvailable`, and used is the total less what is available. Swap: `SwapTotal`, `SwapFree`; a server without swap shows zeros. A value it can't read: `unknown` and `null`.
 
 Exit `0`: the usage, whatever it could read. `64`: refused (an argument).

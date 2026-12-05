@@ -2627,21 +2627,23 @@ RSTATE="$WORK/recipes-replockw" report refuse "a lock it can't trust" "untrusted
 report lacks "no lock: no recipe-run ever ran" "lock: "
 
 echo "== server-usage"
-# What df and /proc/meminfo show (REP): a real disk, an EFI partition without inodes, a disk with a space
-# and a quote in its mount, and what is no disk: tmpfs, a loop device, an overlay, devtmpfs, a source
-# outside /dev/, a mount it can't show and a line it can't read.
+# What df and /proc/meminfo show (REP): a real disk, an EFI partition without inodes (df shows 0 and 0),
+# a ZFS dataset, a disk with a space and a quote in its mount, and what is no disk: tmpfs, a loop device,
+# an overlay, devtmpfs, FUSE, a mount it can't show and lines it can't read.
 mkdir -p "$WORK/use-sys"
-printf '%s\n' 'Filesystem         1B-blocks        Used       Avail  IUsed   IFree Mounted on' \
-  '/dev/sda1        40000000000 10000000000 28000000000 120000 2500000 /' \
-  'tmpfs              400000000     1000000   399000000   1000  100000 /run' \
-  '/dev/loop0          55000000    55000000           0  10000       0 /snap/core/1' \
-  'overlay          40000000000 10000000000 28000000000 120000 2500000 /var/lib/docker/overlay2/x/merged' \
-  'udev              1000000000           0  1000000000    400  250000 /dev' \
-  '/dev/sda15         109422592     6291456   103131136      -       - /boot/efi' \
-  '/dev/sdb         10000000000        1000  9999999000     11      99 /mnt/my "data"' \
-  "/dev/sdc         10000000000        1000  9999999000     11      99 /mnt/$(printf 'odd\001')" \
-  '/dev/sdd         10000000000        x     9999999000     11      99 /mnt/bad' \
-  '/dev/sde         010000000000       1000  9999999000     11      99 /mnt/zero' > "$WORK/use-sys/df"
+printf '%s\n' 'Filesystem       Type      1B-blocks        Used       Avail  IUsed   IFree Mounted on' \
+  '/dev/sda1        ext4    40000000000 10000000000 28000000000 120000 2500000 /' \
+  'tmpfs            tmpfs     400000000     1000000   399000000   1000  100000 /run' \
+  '/dev/loop0       ext4       55000000    55000000           0  10000       0 /snap/core/1' \
+  'overlay          overlay 40000000000 10000000000 28000000000 120000 2500000 /var/lib/docker/overlay2/x/merged' \
+  'udev             devtmpfs 1000000000           0  1000000000    400  250000 /dev' \
+  'rclone:x         fuse.rclone 1000000000        0  1000000000      0       0 /srv/fuse' \
+  '/dev/sda15       vfat      109422592     6291456   103131136      0       0 /boot/efi' \
+  'tank/data        zfs     20000000000        2000 19999998000      -       - /tank' \
+  '/dev/sdb         xfs     10000000000        1000  9999999000     11      99 /mnt/my "data"' \
+  "/dev/sdc         ext4    10000000000        1000  9999999000     11      99 /mnt/$(printf 'odd\001')" \
+  '/dev/sdd         ext4    10000000000        x     9999999000     11      99 /mnt/bad' \
+  '/dev/sde         ext4    010000000000       1000  9999999000     11      99 /mnt/zero' > "$WORK/use-sys/df"
 printf '%s\n' 'MemTotal:        3906764 kB' 'MemFree:          200000 kB' 'MemAvailable:    2900000 kB' \
   'HugePages_Total:       0' 'SwapTotal:       2097148 kB' 'SwapFree:        2096124 kB' > "$WORK/use-sys/meminfo"
 # usage <ok|fails|refuse|lacks> <name> <text> [<args>]: server-usage on the server above.
@@ -2650,7 +2652,7 @@ usage() {
   shift 3
   REP=${REP-$WORK/use-sys} "$kind" "$name" "$text" server-usage "$@"
 }
-USAGE_JSON='{"disks":{"state":"ok","disks":[{"mount":"/","total":40000000000,"used":10000000000,"free":28000000000,"inodes_used":120000,"inodes_free":2500000},{"mount":"/boot/efi","total":109422592,"used":6291456,"free":103131136,"inodes_used":null,"inodes_free":null},{"mount":"/mnt/my \"data\"","total":10000000000,"used":1000,"free":9999999000,"inodes_used":11,"inodes_free":99}]},"memory":{"state":"ok","total":4000526336,"used":1030926336,"available":2969600000},"swap":{"state":"ok","total":2147479552,"used":1048576,"available":2146430976}}'
+USAGE_JSON='{"disks":{"state":"ok","disks":[{"mount":"/","total":40000000000,"used":10000000000,"free":28000000000,"inodes_used":120000,"inodes_free":2500000},{"mount":"/boot/efi","total":109422592,"used":6291456,"free":103131136,"inodes_used":null,"inodes_free":null},{"mount":"/tank","total":20000000000,"used":2000,"free":19999998000,"inodes_used":null,"inodes_free":null},{"mount":"/mnt/my \"data\"","total":10000000000,"used":1000,"free":9999999000,"inodes_used":11,"inodes_free":99}]},"memory":{"state":"ok","total":4000526336,"used":1030926336,"available":2969600000},"swap":{"state":"ok","total":2147479552,"used":1048576,"available":2146430976}}'
 ERR_TO=/dev/null usage ok "disks, memory and swap in bytes, only real disks" "$USAGE_JSON"
 USAGE_OUT=$OUT
 check "the JSON and nothing else on stdout" test "$USAGE_OUT" = "$USAGE_JSON"
@@ -2659,7 +2661,11 @@ if command -v python3 > /dev/null; then
 fi
 usage ok "logged, once" "log: eeploi-helper: eeploi: server-usage"
 check "logged once" test "$(grep -c '^log: ' <<< "$OUT")" -eq 1
-for not_disk in /run /snap/core/1 /var/lib/docker /dev\" /mnt/odd /mnt/bad /mnt/zero; do
+# The dry run reads df's output; the real df is asked for the disk types only, local, in bytes.
+check "df: the disk types only, local, in bytes" grep -qF "USAGE_DF=(df -l -B1 '--output=source,fstype,size,used,avail,iused,iavail,target')" "$HELPER"
+# shellcheck disable=SC2016 # the helper's own text
+check "df: -t for each disk type" grep -qF 'for type in $USAGE_TYPES; do USAGE_DF+=(-t "$type"); done' "$HELPER"
+for not_disk in /run /snap/core/1 /var/lib/docker /dev\" /srv/fuse /mnt/odd /mnt/bad /mnt/zero; do
   usage lacks "no disk: $not_disk" "\"mount\":\"$not_disk"
 done
 usage lacks "nothing written" "write: "
@@ -2669,7 +2675,7 @@ RSTATE="$WORK/recipes-replock" RRES="$WORK/results-locked" usage ok "a recipe-ru
 absent "never takes recipe-run's lock" "lock: "
 REP='' usage ok "without df or meminfo: unknown" '{"disks":{"state":"unknown","disks":[]},"memory":{"state":"unknown","total":null,"used":null,"available":null},"swap":{"state":"unknown","total":null,"used":null,"available":null}}'
 mkdir -p "$WORK/use-sys-odd"
-printf 'Filesystem 1B-blocks Used Avail IUsed IFree Mounted on\n' > "$WORK/use-sys-odd/df"
+printf 'Filesystem Type 1B-blocks Used Avail IUsed IFree Mounted on\n' > "$WORK/use-sys-odd/df"
 printf '%s\n' 'MemTotal:        1000 kB' 'MemAvailable:    2000 kB' 'SwapTotal:       1000' 'SwapFree:        1000 kB' > "$WORK/use-sys-odd/meminfo"
 REP="$WORK/use-sys-odd" usage ok "no disk: an empty list" '{"disks":{"state":"ok","disks":[]}'
 REP="$WORK/use-sys-odd" usage ok "more available than the total: unknown" '"memory":{"state":"unknown"'

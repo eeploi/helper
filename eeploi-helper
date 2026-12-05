@@ -1222,22 +1222,26 @@ report_json() {
 # server-usage: how full the server is, in bytes: each disk, memory and swap. It reads only, needs no
 # network and never waits for recipe-run's lock, so it answers within a second.
 # D-45: df and /proc/meminfo only, never du; a df that hangs is stopped after 5 seconds: disks unknown.
+# Disks are these filesystem types only: df never stats a tmpfs, overlay, snap or FUSE mount.
+USAGE_TYPES='ext2 ext3 ext4 xfs btrfs zfs vfat'
+USAGE_DF=(df -l -B1 '--output=source,fstype,size,used,avail,iused,iavail,target')
+for type in $USAGE_TYPES; do USAGE_DF+=(-t "$type"); done
 
 # usage_disks: U_DISKS_STATE (ok, or unknown when df fails) and U_DISKS, a JSON object per filesystem,
 # comma-separated: mount, total, used, free (what df calls available), inodes_used and inodes_free (null
-# on a filesystem without inodes). Only local filesystems on a device: a source under /dev/, never a
-# loop device (so no tmpfs, overlay or snap). A mount that isn't printable ASCII is left out.
+# on a filesystem without inodes: df shows 0 used and 0 free, or -). Never a loop device. A mount that
+# isn't printable ASCII is left out.
 usage_disks() {
-  local text source size used avail iused ifree mount row sep='' mount_re='^/[ -~]*$' num_re='^(0|[1-9][0-9]{0,17})$'
+  local text source fstype size used avail iused ifree mount row sep='' mount_re='^/[ -~]*$' num_re='^(0|[1-9][0-9]{0,17})$'
   U_DISKS_STATE=unknown U_DISKS=''
-  text=$(report_read df timeout -k 1 5 df -l -B1 --output=source,size,used,avail,iused,iavail,target) || return 0
+  text=$(report_read df timeout -k 1 5 "${USAGE_DF[@]}") || return 0
   U_DISKS_STATE=ok
   # The mount last, so a space in it stays.
-  while read -r source size used avail iused ifree mount; do
-    [[ $source == /dev/* && $source != /dev/loop* ]] || continue
+  while read -r source fstype size used avail iused ifree mount; do
+    # The type again, so a row of any other type is never a disk.
+    [[ " $USAGE_TYPES " == *" $fstype "* && $source != /dev/loop* ]] || continue
     [[ $size =~ $num_re && $used =~ $num_re && $avail =~ $num_re && $mount =~ $mount_re ]] || continue
-    [[ $iused =~ $num_re ]] || iused=null
-    [[ $ifree =~ $num_re ]] || ifree=null
+    if ! [[ $iused =~ $num_re && $ifree =~ $num_re ]] || [ "$iused$ifree" = 00 ]; then iused=null ifree=null; fi
     printf -v row '{"mount":%s,"total":%s,"used":%s,"free":%s,"inodes_used":%s,"inodes_free":%s}' \
       "$(json "$mount")" "$size" "$used" "$avail" "$iused" "$ifree"
     U_DISKS="$U_DISKS$sep$row"
