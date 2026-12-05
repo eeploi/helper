@@ -6,6 +6,9 @@ A pull request adds its line under Unreleased. The pull request that raises `VER
 
 ## Unreleased
 
+- Breaking: `server-report` gives JSON only and takes no argument. The text output is gone, and `--json` gets the usage error: a caller drops it. See README, Server report.
+- New subcommand `server-usage`: how full the server is, as JSON in bytes: each local disk (mount, total, used, free, inodes used and free, from `df`), memory and swap (total, used, available, from `/proc/meminfo`). Reads only, no `du`, never waits for `recipe-run`. See README, Server usage.
+
 ## 1.3.0
 
 Reboots a server through the helper, and locks session upload progress off in every pool.

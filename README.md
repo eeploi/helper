@@ -65,7 +65,8 @@ Every site runs as its own Linux user, a site user, with its home in `/srv/eeplo
 | `firewall-close-22` | Closes port 22 in UFW. Only on a server eeploi created (see below) |
 | `self-update <version>` | Installs a signed release (see below). Only a newer one |
 | `recipe-run <version> <provider>` | Runs the `always` steps of a signed [eeploi recipes](https://github.com/eeploi/recipes) release that are new or changed on this server, then every check. See [Recipes](#recipes). Deploy user only |
-| `server-report [--json]` | Shows what eeploi did, whether every kept check passes, and how the server is set up now. Reads only. See [Server report](#server-report) |
+| `server-report` | Shows what eeploi did, whether every kept check passes, and how the server is set up now, as JSON. Reads only. See [Server report](#server-report) |
+| `server-usage` | Shows how full the server is: each disk, memory and swap, in bytes, as JSON. Reads only, answers within a second. See [Server usage](#server-usage) |
 | `server-reboot` | Reboots the server about 5 seconds after it answers, never in the middle of a `recipe-run`. See [Reboot](#reboot). Deploy user only |
 
 Allowed home folders: `/home/ploi`, `/home/forge`, `/home/eeploi`, the deploy user's, and `/srv/eeploi/<user>` of a site user.
@@ -240,11 +241,10 @@ Exit `0`: every step and check went well. `1`: a step or check failed, or the ru
 ## Server report
 
 ```bash
-sudo eeploi-helper server-report         # for people
-sudo eeploi-helper server-report --json  # the same, for eeploi
+sudo eeploi-helper server-report
 ```
 
-One call shows how a server eeploi built is set up. It reads only: it writes nothing (but a work folder in `/tmp`, removed on exit), restarts nothing and downloads nothing. It waits while a `recipe-run` runs.
+One call shows how a server eeploi built is set up, as JSON. It takes no argument (`--json` is gone since 1.4.0: the output is always JSON). Errors and the `usage:` line are plain text on stderr. It reads only: it writes nothing (but a work folder in `/tmp`, removed on exit), restarts nothing and downloads nothing. It waits while a `recipe-run` runs.
 
 1. **What eeploi did:** the helper's version; the recipes release of the last good `recipe-run`, when it ran and when the first good one was (`not-recorded` for a state from before 1.2.0); the steps it ran, with their marker; the OS (`ID` and `VERSION_ID` from `/etc/os-release`), kernel and uptime; the values from `/etc/eeploi/recipes.conf`.
 2. **Is it right:** every check `recipe-run` kept, run as `recipe-run` runs it, `ok` or `failed`, with what it printed as notes.
@@ -252,21 +252,41 @@ One call shows how a server eeploi built is set up. It reads only: it writes not
 
 A check or probe is stopped after 60 seconds and fails past 64 KB of output. Before anything runs, every folder and file of the kept set must be root-owned and not writable by others, and every file must match the SHA-256 in the set's list.
 
-The text has a word in its first column (`ok`, `failed`, `not-installed`, `not-run`, `none`), padded to one width; the JSON uses the same words:
+Each part has a `state`: the checks and probes `ran`, `none` or `not-run`; each check `ok` or `failed`; each probe `ok`, `failed` or `not-installed`; the values `ok`, `none` or `unreadable`; failed units and ports `ok` or `unknown`. The checks, for example:
 
-```
-Part 2: is it right? (the checks of recipes 0.4.0)
-ok             stack/04-ssh.check.sh
-failed         first-boot/00-lock-root.check.sh
-                 root has a password (set after the first boot)
+```json
+"checks":{"state":"ran","reason":"","release":"0.4.0","target":"hetzner ubuntu-26.04","results":[
+  {"state":"ok","path":"stack/04-ssh.check.sh","notes":[]},
+  {"state":"failed","path":"first-boot/00-lock-root.check.sh","notes":["root has a password (set after the first boot)"]}]}
 ```
 
-- A server without `recipe-run` state shows "not set up by eeploi", part 1 and the base: no checks and no probes.
+- A server without `recipe-run` state shows `"setup":"not-eeploi"`, what eeploi did and the base: no checks and no probes.
 - A server whose last good `recipe-run` was before 1.2.0 has no kept set yet: "none kept".
-- A kept set that fails its checks, is of another release than the last good run, or was kept for another OS than `os-release` names (the provider isn't checked on the server): part 1 and the base, and the checks and probes are `not-run`, with the reason. Exit `1`.
+- A kept set that fails its checks, is of another release than the last good run, or was kept for another OS than `os-release` names (the provider isn't checked on the server): what eeploi did and the base, and the checks and probes are `not-run`, with the reason. Exit `1`.
 - A `recipes.conf` that can't be used: the same for the checks only; the probes take no values and still run.
 
 Exit `0`: the report is whole, whether the checks pass or not. `1`: the checks or probes could not run. `64`: refused (an argument, a state or lock it can't trust, a `recipe-run` that keeps running).
+
+## Server usage
+
+```bash
+sudo eeploi-helper server-usage
+```
+
+```json
+{"disks":{"state":"ok","disks":[
+  {"mount":"/","total":40000000000,"used":10000000000,"free":28000000000,"inodes_used":120000,"inodes_free":2500000},
+  {"mount":"/boot/efi","total":109422592,"used":6291456,"free":103131136,"inodes_used":null,"inodes_free":null}]},
+ "memory":{"state":"ok","total":4000526336,"used":1030926336,"available":2969600000},
+ "swap":{"state":"ok","total":2147479552,"used":1048576,"available":2146430976}}
+```
+
+How full the server is, in bytes. It reads only: no `du`, no lock, nothing written, so it answers within a second.
+
+- **Disks:** each local filesystem of a disk type (`df -l -t`: ext2, ext3, ext4, xfs, btrfs, zfs, vfat; never a loop device, so no tmpfs, overlay, snap or FUSE mount), with its mount, `total`, `used`, `free` (what `df` calls available: the reserved blocks are left out) and inodes used and free (`null` on a filesystem without inodes, such as the EFI partition or ZFS). A mount with a byte that isn't printable ASCII is left out; `df` itself shows a control character as `?`. When `df` fails or takes more than 5 seconds, the state is `unknown` and the list empty.
+- **Memory and swap:** from `/proc/meminfo`. Memory: `MemTotal`, `MemAvailable`, and used is the total less what is available. Swap: `SwapTotal`, `SwapFree`; a server without swap shows zeros. A value it can't read: `unknown` and `null`.
+
+Exit `0`: the usage, whatever it could read. `64`: refused (an argument).
 
 ## Reboot
 
@@ -302,7 +322,7 @@ In dry-run mode only, `EEPLOI_HELPER_ETC` and `EEPLOI_HELPER_NGINX_CONF` point t
 
 For `recipe-run`: `EEPLOI_HELPER_OS_RELEASE` points to a test `os-release`, `EEPLOI_HELPER_RECIPES_STATE` to a test state folder, `EEPLOI_HELPER_RECIPES_DOWNLOAD` to a folder with the release's files (copied in place of the download, then checked as usual), `EEPLOI_HELPER_RECIPES_RESULTS` to a file of `fail <path>` lines for the steps and checks that fail (and a `locked` line when another run holds the lock), and `EEPLOI_HELPER_MINISIGN` to a `minisign` outside `PATH`, and `EEPLOI_HELPER_NOW` sets the time written in the state. A dry run never runs a step or check: it prints each script.
 
-For `server-report`: `EEPLOI_HELPER_REPORT` points to a folder with what the system would show: `kernel` (`uname -r`), `uptime` (`/proc/uptime`), `failed` (`systemctl --failed`) and `ss` (`ss -tlnpH`); a file that is not there reads as unknown. Unlike `recipe-run`'s, a dry run of `server-report` runs the kept checks and probes in the test state folder, so the tests see what the report makes of their output.
+For `server-report` and `server-usage`: `EEPLOI_HELPER_REPORT` points to a folder with what the system would show: `kernel` (`uname -r`), `uptime` (`/proc/uptime`), `failed` (`systemctl --failed`), `ss` (`ss -tlnpH`), `df` (`df`'s output) and `meminfo` (`/proc/meminfo`); a file that is not there reads as unknown. Unlike `recipe-run`'s, a dry run of `server-report` runs the kept checks and probes in the test state folder, so the tests see what the report makes of their output.
 
 For `server-reboot`: `EEPLOI_HELPER_REBOOT_STATE` points to a test file with the last reboot's time, and `EEPLOI_HELPER_NOW` sets the time now.
 

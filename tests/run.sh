@@ -2460,58 +2460,22 @@ kset() {
 }
 REP_STATE="first 2026-11-01T08:00:00Z\nran 2026-11-22T10:00:00Z\nrelease 0.4.0\nstep $SHA_APT stack/00-apt-retries.sh\nstep $SHA_UPD stack/07-updates.sh\n"
 kset rep "$REP_STATE"
-# r <first column> <rest>: a line of the text report.
-r() { printf '%-14s %s' "$1" "$2"; }
 # report <ok|fails|refuse|lacks> <name> <text> [<args>]: server-report on the server above.
 report() {
   local kind=$1 name=$2 text=$3
   shift 3
   ETC_DIR=${ETC_DIR:-$WORK/etc-recipes-rep} RSTATE=${RSTATE:-$WORK/recipes-rep} REP=${REP-$WORK/rep-sys} "$kind" "$name" "$text" server-report "$@"
 }
-report ok "part 1: the helper" "Part 1: what eeploi did
-$(r helper "$CUR")
-$(r setup eeploi)
-$(r recipes 0.4.0)
-$(r last-run 2026-11-22T10:00:00Z)
-$(r first-run 2026-11-01T08:00:00Z)
-$(r step 'always stack/00-apt-retries.sh')
-$(r step 'always stack/07-updates.sh')
-$(r os 'ubuntu 26.04')
-$(r kernel 6.8.0-41-generic)
-$(r uptime '3 days 4 hours 5 minutes')
-$(r values ok)
-$(r value 'DEPLOY_USER eeploi')
-$(r value 'SSH_PORT 10022')
-$(r value 'PHP 8.4')"
-report ok "logged" "log: eeploi-helper: eeploi: server-report --json" --json
-report ok "part 2: the checks, run after the values, from /, with a clean environment" "Part 2: is it right? (the checks of recipes 0.4.0 for hetzner ubuntu-26.04)
-$(r ok stack/00-apt-retries.check.sh)
-$(r '' '  user eeploi port 10022 home /root in /')
-$(r failed stack/09-logs.check.sh)
-$(r '' '  root has a password (set after the first boot)')
-$(r '' '  false')"
-report ok "part 3: failed units by name" "Part 3: how it is set up now
-$(r failed-unit nginx.service)
-$(r port '53 dnsmasq')"
-report ok "part 3: ports with their process names, once each" "$(r port '10022 sshd')"
-report ok "part 3: a process name it can't show" "$(r port '6379 unknown')"
-report ok "part 3: two processes on one port, both" "$(r port '53 dnsmasq')
-$(r port '53 systemd-resolve')"
-report ok "a value with a quote and a backslash, as it is" "$(r ok quote)
-$(r '' '  banner a"b\c')"
-report ok "json: a quote and a backslash escaped" '"lines":["banner a\"b\\c"]' --json
-report ok "a probe in manifest order, by its name, its lines" "$(r ok ssh)
-$(r '' '  port 10022')
-$(r '' '  passwordauthentication no')
-$(r '' '  cwd / home /root path /usr/sbin:/usr/bin:/sbin:/bin')
-$(r '' '  (not shown: 4, not a <key> <value> line or past line 500)')
-$(r failed 'ufw: probe failed')
-$(r ok fail2ban)
-$(r '' '  jail sshd banned 1 total-banned 4 failed 0 total-failed 9')
-$(r '' '  (not shown: 2, not a <key> <value> line or past line 500)')
-$(r not-installed redis)
-$(r ok versions)
-$(r '' '  package nginx 1.28.0')"
+# not_run <what> <reason> [<open>]: the JSON of checks or probes not run, with the whole reason; with
+# open, the reason may go on (a reason that ends in a path the test doesn't repeat).
+not_run() { printf '"%s":{"state":"not-run","reason":"%s%s' "$1" "$2" "$([ -n "${3:-}" ] || echo '"')"; }
+report ok "what eeploi did: the helper" "{\"helper\":\"$CUR\",\"setup\":\"eeploi\",\"recipes\":{\"release\":\"0.4.0\",\"last_run\":\"2026-11-22T10:00:00Z\",\"first_run\":\"2026-11-01T08:00:00Z\",\"steps\":[{\"marker\":\"always\",\"path\":\"stack/00-apt-retries.sh\"},{\"marker\":\"always\",\"path\":\"stack/07-updates.sh\"}]},\"os\":\"ubuntu 26.04\",\"kernel\":\"6.8.0-41-generic\",\"uptime\":\"3 days 4 hours 5 minutes\",\"uptime_seconds\":273900,\"values\":{\"state\":\"ok\",\"DEPLOY_USER\":\"eeploi\",\"SSH_PORT\":\"10022\",\"PHP\":\"8.4\"},"
+report ok "logged" "log: eeploi-helper: eeploi: server-report"
+report ok "the checks, run after the values, from /, with a clean environment" '"checks":{"state":"ran","reason":"","release":"0.4.0","target":"hetzner ubuntu-26.04","results":[{"state":"ok","path":"stack/00-apt-retries.check.sh","notes":["user eeploi port 10022 home /root in /"]},{"state":"failed","path":"stack/09-logs.check.sh","notes":["root has a password (set after the first boot)","false"]}]}'
+report ok "failed units by name" '"failed_units":{"state":"ok","units":["nginx.service"]}'
+report ok "ports with their process names, once each, a name it can't show, two processes on one port" '"ports":{"state":"ok","ports":[{"port":53,"processes":["dnsmasq"]},{"port":53,"processes":["systemd-resolve"]},{"port":443,"processes":["nginx"]},{"port":6379,"processes":["unknown"]},{"port":10022,"processes":["sshd"]}]}'
+report ok "a quote and a backslash escaped" '{"name":"quote","state":"ok","lines":["banner a\"b\\c"],"rejected":0}'
+report ok "a probe in manifest order, by its name, its lines" '{"name":"ssh","state":"ok","lines":["port 10022","passwordauthentication no","cwd / home /root path /usr/sbin:/usr/bin:/sbin:/bin"],"rejected":4},{"name":"ufw","state":"failed","lines":[],"rejected":0},{"name":"fail2ban","state":"ok","lines":["jail sshd banned 1 total-banned 4 failed 0 total-failed 9"],"rejected":2},{"name":"redis","state":"not-installed","lines":[],"rejected":0},{"name":"versions","state":"ok","lines":["package nginx 1.28.0"],"rejected":0}]}}'
 report lacks "a probe that fails shows no lines" "status active"
 report lacks "never a probe's stderr, a bad line or a planted secret" "$SECRET"
 report lacks "never a banned IP" "$BANNED"
@@ -2519,31 +2483,28 @@ report lacks "never a listen address" "192.0.2.10"
 report lacks "never a process id" "pid="
 report lacks "a unit name it can't show is left out" "bad|unit"
 report lacks "no install date" "installed on"
-REP='' report ok "without what the system shows: unknown" "$(r kernel unknown)
-$(r uptime unknown)"
-REP='' report ok "failed units and ports unknown" "$(r failed-units unknown)
-$(r ports unknown)"
+report lacks "no install date field" '"installed'
+REP='' report ok "without what the system shows: unknown" '"kernel":"unknown","uptime":"unknown","uptime_seconds":null,'
+REP='' report ok "failed units and ports unknown" '"failed_units":{"state":"unknown","units":[]},"ports":{"state":"unknown","ports":[]}'
 mkdir -p "$WORK/rep-sys-none"
 printf 'two words\n' > "$WORK/rep-sys-none/kernel"
 : > "$WORK/rep-sys-none/failed"
 : > "$WORK/rep-sys-none/ss"
-REP="$WORK/rep-sys-none" report ok "no failed unit, no port" "$(r failed-units none)
-$(r ports none)"
-REP="$WORK/rep-sys-none" report ok "a kernel it can't show" "$(r kernel unknown)"
-# JSON: the same words, valid.
-report ok "json: the same words" '"checks":{"state":"ran","reason":"","release":"0.4.0","target":"hetzner ubuntu-26.04","results":[{"state":"ok","path":"stack/00-apt-retries.check.sh","notes":["user eeploi port 10022 home /root in /"]},{"state":"failed"' --json
-report ok "json: probes" '{"name":"ufw","state":"failed","lines":[],"rejected":0},' --json
-report ok "json: ports" '"ports":{"state":"ok","ports":[{"port":53,"processes":["dnsmasq"]},{"port":53,"processes":["systemd-resolve"]},{"port":443,"processes":["nginx"]},{"port":6379,"processes":["unknown"]},{"port":10022,"processes":["sshd"]}]}' --json
-report lacks "json: never a secret" "$SECRET" --json
+REP="$WORK/rep-sys-none" report ok "no failed unit, no port" '"failed_units":{"state":"ok","units":[]},"ports":{"state":"ok","ports":[]}'
+REP="$WORK/rep-sys-none" report ok "a kernel it can't show" '"kernel":"unknown",'
 if command -v python3 > /dev/null; then
-  check "json: valid" python3 -I -c 'import json, sys; json.loads(sys.argv[1])' "$(ERR_TO=/dev/null report ok json '' --json; printf '%s' "$OUT")"
+  check "json: valid" python3 -I -c 'import json, sys; json.loads(sys.argv[1])' "$(ERR_TO=/dev/null report ok json ''; printf '%s' "$OUT")"
 else
   echo "note: python3 is not installed, the JSON check skipped (CI runs it)"
 fi
-# Only --json, nothing else.
-report refuse "an argument" "usage: server-report [--json]" --text
-report refuse "two arguments" "usage: server-report [--json]" --json --json
-report refuse "json with something" "usage: server-report [--json]" --json x
+# JSON only: no argument at all, --json neither (D-44).
+report refuse "--json, dropped" "usage: server-report" --json
+report refuse "an argument" "usage: server-report" --text
+report refuse "two arguments" "usage: server-report" --json x
+absent "the usage line names no argument" "[--json]"
+ERR_TO=/dev/null ETC_DIR="$WORK/etc-recipes-rep" RSTATE="$WORK/recipes-rep" REP="$WORK/rep-sys" call server-report --json
+if [ "$CODE" -eq 64 ] && [ -z "$OUT" ]; then pass; else failure "--json: the usage error on stderr, nothing on stdout" "exit $CODE
+$OUT"; fi
 AS=ploi report refuse "only the deploy user" "$GATE"
 
 echo "== server-report: read-only"
@@ -2553,33 +2514,27 @@ snapshot() { (cd "$1" && find . | LC_ALL=C sort && find . -type f -exec sha256su
 find "$WORK/etc-recipes-rep" "$WORK/recipes-rep" -exec touch -t 202601010000 {} +
 touch "$WORK/rep-mark"
 BEFORE="$(snapshot "$WORK/etc-recipes-rep")$(snapshot "$WORK/recipes-rep")"
-report ok "first run" "Part 3"
-report ok "second run" '"probes":' --json
+report ok "first run" '"probes":'
+report ok "second run" '"probes":'
 check "/etc/eeploi and the state folder the same after two runs" test "$BEFORE" = "$(snapshot "$WORK/etc-recipes-rep")$(snapshot "$WORK/recipes-rep")"
 check "nothing written in them" test -z "$(find "$WORK/etc-recipes-rep" "$WORK/recipes-rep" -newer "$WORK/rep-mark")"
 check "a probe that writes ran, and showed only its lines" test -f "$WORK/probe-wrote"
 
 echo "== server-report: no state"
 kset nostate
-RSTATE="$WORK/recipes-nostate" report ok "not set up by eeploi" "$(r setup 'not set up by eeploi')
-$(r recipes none)
-$(r last-run none)
-$(r first-run none)
-$(r os 'ubuntu 26.04')"
-RSTATE="$WORK/recipes-nostate" report ok "no checks" "$(r none 'checks: not set up by eeploi')"
-RSTATE="$WORK/recipes-nostate" report ok "no probes, even with a kept set" "$(r none 'probes: not set up by eeploi')"
-RSTATE="$WORK/recipes-nostate" report lacks "no probe runs" "port 10022"$'\n'
-RSTATE="$WORK/recipes-nostate" report ok "the base still" "$(r port '10022 sshd')"
-RSTATE="$WORK/recipes-none" report ok "no state folder at all" "$(r setup 'not set up by eeploi')"
-RSTATE="$WORK/recipes-nostate" report ok "json: not set up" '"setup":"not-eeploi"' --json
+RSTATE="$WORK/recipes-nostate" report ok "not set up by eeploi" '"setup":"not-eeploi","recipes":{"release":"none","last_run":"none","first_run":"none","steps":[]},"os":"ubuntu 26.04",'
+RSTATE="$WORK/recipes-nostate" report ok "no checks" '"checks":{"state":"none","reason":"not set up by eeploi",'
+RSTATE="$WORK/recipes-nostate" report ok "no probes, even with a kept set" '"probes":{"state":"none","reason":"not set up by eeploi","results":[]}'
+RSTATE="$WORK/recipes-nostate" report lacks "no probe runs" '"port 10022"'
+RSTATE="$WORK/recipes-nostate" report ok "the base still" '{"port":10022,"processes":["sshd"]}'
+RSTATE="$WORK/recipes-none" report ok "no state folder at all" '"setup":"not-eeploi"'
 state_dir v110 "release 0.4.0\nstep $SHA_APT stack/00-apt-retries.sh\n"
-RSTATE="$WORK/recipes-v110" report ok "a state from 1.1.0: times not recorded" "$(r last-run not-recorded)
-$(r first-run not-recorded)"
-RSTATE="$WORK/recipes-v110" report ok "a state without a kept set: none kept" "$(r none 'checks: none kept: no good recipe-run since helper 1.2.0')"
+RSTATE="$WORK/recipes-v110" report ok "a state from 1.1.0: times not recorded" '"last_run":"not-recorded","first_run":"not-recorded"'
+RSTATE="$WORK/recipes-v110" report ok "a state without a kept set: none kept" '"checks":{"state":"none","reason":"none kept: no good recipe-run since helper 1.2.0",'
 RSTATE="$WORK/recipes-writable" report refuse "a state it can't trust is refused" "untrusted recipes state"
 
 echo "== server-report: a kept set it can't use"
-# Each one: part 1 and the base, the checks and probes not run with the reason, exit 1.
+# Each one: what eeploi did and the base, the checks and probes not run with the reason, exit 1.
 # kbad <name> <command...>: the good server's kept set, changed by the command in its folder.
 kbad() {
   local name=kept-$1
@@ -2615,49 +2570,49 @@ for bad in writable:"untrusted kept file: $K-writable/kept/stack/04-ssh.probe.sh
   shortsha:"invalid line in $K-shortsha/kept/list" \
   missing:"untrusted kept file: $K-missing/kept/stack/05-ufw.probe.sh"; do
   name=${bad%%:*} why=${bad#*:}
-  RSTATE="$K-$name" report fails "kept set ($name): checks not run, the reason" "$(r not-run "checks: $why")"
-  absent "kept set ($name): no check ran" "$(r ok stack/00-apt-retries.check.sh)"
-  RSTATE="$K-$name" report fails "kept set ($name): probes not run" "$(r not-run "probes: $why")"
-  absent "kept set ($name): no probe ran" "port 10022"$'\n'
-  RSTATE="$K-$name" report fails "kept set ($name): part 1 and the base still" "$(r recipes 0.4.0)"
+  RSTATE="$K-$name" report fails "kept set ($name): checks not run, the reason" "$(not_run checks "$why" open)"
+  absent "kept set ($name): no check ran" '"path":"stack/00-apt-retries.check.sh"'
+  RSTATE="$K-$name" report fails "kept set ($name): probes not run" "$(not_run probes "$why" open)"
+  absent "kept set ($name): no probe ran" '"port 10022"'
+  RSTATE="$K-$name" report fails "kept set ($name): what eeploi did and the base still" '"recipes":{"release":"0.4.0",'
+  has "kept set ($name): the base still" '{"port":10022,"processes":["sshd"]}'
   absent "kept set ($name): not refused" $'\n'"eeploi-helper: "
 done
-RSTATE="$K-changed" report fails "json: not run" '"checks":{"state":"not-run","reason":"changed kept file:' --json
 
 echo "== server-report: recipes.conf it can't use"
 recipes_dir repnone 'x'
 rm "$WORK/etc-recipes-repnone/recipes.conf"
 recipes_dir repbad "DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\nAPP_KEY=$SECRET\n"
 recipes_dir repother 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\n'
-ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the checks not run" "$(r values none)"
-ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the reason" "$(r not-run "checks: no $WORK/etc-recipes-repnone/recipes.conf")"
-ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the probes still run" "$(r ok ssh)"
-ETC_DIR="$WORK/etc-recipes-repbad" report fails "a bad recipes.conf: the checks not run" "$(r not-run "checks: $WORK/etc-recipes-repbad/recipes.conf can't be used (recipe-run says why)")"
-ETC_DIR="$WORK/etc-recipes-repbad" report fails "a bad recipes.conf: unreadable" "$(r values unreadable)"
+ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the checks not run" '"values":{"state":"none"}'
+ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the reason" "$(not_run checks "no $WORK/etc-recipes-repnone/recipes.conf")"
+ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the probes still run" '{"name":"ssh","state":"ok"'
+ETC_DIR="$WORK/etc-recipes-repbad" report fails "a bad recipes.conf: the checks not run" "$(not_run checks "$WORK/etc-recipes-repbad/recipes.conf can't be used (recipe-run says why)")"
+ETC_DIR="$WORK/etc-recipes-repbad" report fails "a bad recipes.conf: unreadable" '"values":{"state":"unreadable"}'
 absent "a bad recipes.conf: its line never shown" "$SECRET"
-ETC_DIR="$WORK/etc-recipes-repother" report fails "recipes.conf of another deploy user: not run" "$(r values unreadable)"
+ETC_DIR="$WORK/etc-recipes-repother" report fails "recipes.conf of another deploy user: not run" '"values":{"state":"unreadable"}'
 printf 'NAME=x\n' > "$WORK/os-release-none"
-OSREL="$WORK/os-release-none" report fails "no OS: the checks not run" "$(r not-run "checks: os-release can't be read")"
-OSREL="$WORK/os-release-none" report fails "no OS: unknown" "$(r os unknown)"
-OSREL="$WORK/os-release-none" report fails "no OS: the probes not run either" "$(r not-run "probes: os-release can't be read")"
+OSREL="$WORK/os-release-none" report fails "no OS: the checks not run" "$(not_run checks "os-release can't be read")"
+OSREL="$WORK/os-release-none" report fails "no OS: unknown" '"os":"unknown",'
+OSREL="$WORK/os-release-none" report fails "no OS: the probes not run either" "$(not_run probes "os-release can't be read")"
 
 echo "== server-report: the kept set fits this server"
-report ok "kept for this OS: the checks and probes run" "$(r ok ssh)"
+report ok "kept for this OS: the checks and probes run" '{"name":"ssh","state":"ok"'
 printf 'ID=ubuntu\nVERSION_ID="24.04"\n' > "$WORK/os-release-2404"
-OSREL="$WORK/os-release-2404" report fails "kept for another OS: the checks not run" "$(r not-run 'checks: the kept set is for ubuntu-26.04, this server is ubuntu-24.04')"
-OSREL="$WORK/os-release-2404" report fails "kept for another OS: the probes not run" "$(r not-run 'probes: the kept set is for ubuntu-26.04, this server is ubuntu-24.04')"
-absent "kept for another OS: no probe ran" "port 10022"$'\n'
-OSREL="$WORK/os-release-2404" report fails "kept for another OS: part 1 still" "$(r os 'ubuntu 24.04')"
+OSREL="$WORK/os-release-2404" report fails "kept for another OS: the checks not run" "$(not_run checks 'the kept set is for ubuntu-26.04, this server is ubuntu-24.04')"
+OSREL="$WORK/os-release-2404" report fails "kept for another OS: the probes not run" "$(not_run probes 'the kept set is for ubuntu-26.04, this server is ubuntu-24.04')"
+absent "kept for another OS: no probe ran" '"port 10022"'
+OSREL="$WORK/os-release-2404" report fails "kept for another OS: what eeploi did still" '"os":"ubuntu 24.04",'
 # The provider isn't on the server: a set kept for another provider runs.
 kset otherprovider "$REP_STATE"
 sed 's/^target .*/target other ubuntu-26.04/' "$WORK/recipes-otherprovider/kept/list" > "$WORK/kept-list" && mv "$WORK/kept-list" "$WORK/recipes-otherprovider/kept/list"
-RSTATE="$WORK/recipes-otherprovider" report ok "the provider isn't checked on the server" "$(r ok ssh)"
+RSTATE="$WORK/recipes-otherprovider" report ok "the provider isn't checked on the server" '{"name":"ssh","state":"ok"'
 kset newerstate "first 2026-11-01T08:00:00Z\nran 2026-11-22T10:00:00Z\nrelease 0.4.1\n"
-RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: checks not run" "$(r not-run 'checks: the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
-RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: probes not run" "$(r not-run 'probes: the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
-absent "a kept set of another release: no check ran" "$(r ok stack/00-apt-retries.check.sh)"
+RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: checks not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
+RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: probes not run" "$(not_run probes 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
+absent "a kept set of another release: no check ran" '"path":"stack/00-apt-retries.check.sh"'
 kset olderstate "ran 2026-11-22T10:00:00Z\nrelease 0.3.0\n"
-RSTATE="$WORK/recipes-olderstate" report fails "a kept set newer than the state: not run" "$(r not-run 'checks: the kept set is of recipes 0.4.0, the last good run of 0.3.0')"
+RSTATE="$WORK/recipes-olderstate" report fails "a kept set newer than the state: not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.3.0')"
 
 echo "== server-report: one at a time with recipe-run"
 kset replock "$REP_STATE"
@@ -2670,6 +2625,67 @@ touch "$WORK/recipes-replockw/.lock"
 chmod 666 "$WORK/recipes-replockw/.lock"
 RSTATE="$WORK/recipes-replockw" report refuse "a lock it can't trust" "untrusted recipe-run lock"
 report lacks "no lock: no recipe-run ever ran" "lock: "
+
+echo "== server-usage"
+# What df and /proc/meminfo show (REP): a real disk, an EFI partition without inodes (df shows 0 and 0),
+# a ZFS dataset, a disk with a space and a quote in its mount, and what is no disk: tmpfs, a loop device,
+# an overlay, devtmpfs, FUSE, a mount it can't show and lines it can't read.
+mkdir -p "$WORK/use-sys"
+printf '%s\n' 'Filesystem       Type      1B-blocks        Used       Avail  IUsed   IFree Mounted on' \
+  '/dev/sda1        ext4    40000000000 10000000000 28000000000 120000 2500000 /' \
+  'tmpfs            tmpfs     400000000     1000000   399000000   1000  100000 /run' \
+  '/dev/loop0       ext4       55000000    55000000           0  10000       0 /snap/core/1' \
+  'overlay          overlay 40000000000 10000000000 28000000000 120000 2500000 /var/lib/docker/overlay2/x/merged' \
+  'udev             devtmpfs 1000000000           0  1000000000    400  250000 /dev' \
+  'rclone:x         fuse.rclone 1000000000        0  1000000000      0       0 /srv/fuse' \
+  '/dev/sda15       vfat      109422592     6291456   103131136      0       0 /boot/efi' \
+  'tank/data        zfs     20000000000        2000 19999998000      -       - /tank' \
+  '/dev/sdb         xfs     10000000000        1000  9999999000     11      99 /mnt/my "data"' \
+  '/dev/mapper/vg--shop-data_lv ext4 557370769408 46456786944 482525884416 1422 34634354 /srv/data' \
+  "/dev/sdc         ext4    10000000000        1000  9999999000     11      99 /mnt/$(printf 'odd\001')" \
+  '/dev/sdd         ext4    10000000000        x     9999999000     11      99 /mnt/bad' \
+  '/dev/sde         ext4    010000000000       1000  9999999000     11      99 /mnt/zero' > "$WORK/use-sys/df"
+printf '%s\n' 'MemTotal:        3906764 kB' 'MemFree:          200000 kB' 'MemAvailable:    2900000 kB' \
+  'HugePages_Total:       0' 'SwapTotal:       2097148 kB' 'SwapFree:        2096124 kB' > "$WORK/use-sys/meminfo"
+# usage <ok|fails|refuse|lacks> <name> <text> [<args>]: server-usage on the server above.
+usage() {
+  local kind=$1 name=$2 text=$3
+  shift 3
+  REP=${REP-$WORK/use-sys} "$kind" "$name" "$text" server-usage "$@"
+}
+USAGE_JSON='{"disks":{"state":"ok","disks":[{"mount":"/","total":40000000000,"used":10000000000,"free":28000000000,"inodes_used":120000,"inodes_free":2500000},{"mount":"/boot/efi","total":109422592,"used":6291456,"free":103131136,"inodes_used":null,"inodes_free":null},{"mount":"/tank","total":20000000000,"used":2000,"free":19999998000,"inodes_used":null,"inodes_free":null},{"mount":"/mnt/my \"data\"","total":10000000000,"used":1000,"free":9999999000,"inodes_used":11,"inodes_free":99},{"mount":"/srv/data","total":557370769408,"used":46456786944,"free":482525884416,"inodes_used":1422,"inodes_free":34634354}]},"memory":{"state":"ok","total":4000526336,"used":1030926336,"available":2969600000},"swap":{"state":"ok","total":2147479552,"used":1048576,"available":2146430976}}'
+ERR_TO=/dev/null usage ok "disks, memory and swap in bytes, only real disks" "$USAGE_JSON"
+USAGE_OUT=$OUT
+check "the JSON and nothing else on stdout" test "$USAGE_OUT" = "$USAGE_JSON"
+if command -v python3 > /dev/null; then
+  check "json: valid" python3 -I -c 'import json, sys; json.loads(sys.argv[1])' "$USAGE_OUT"
+fi
+usage ok "logged, once" "log: eeploi-helper: eeploi: server-usage"
+check "logged once" test "$(grep -c '^log: ' <<< "$OUT")" -eq 1
+# The dry run reads df's output; the real df is asked for the disk types only, local, in bytes.
+check "df: the disk types only, local, in bytes" grep -qF "USAGE_DF=(df -l -B1 '--output=source,fstype,size,used,avail,iused,iavail,target')" "$HELPER"
+# shellcheck disable=SC2016 # the helper's own text
+check "df: -t for each disk type" grep -qF 'for type in $USAGE_TYPES; do USAGE_DF+=(-t "$type"); done' "$HELPER"
+for not_disk in /run /snap/core/1 /var/lib/docker /dev\" /srv/fuse /mnt/odd /mnt/bad /mnt/zero; do
+  usage lacks "no disk: $not_disk" "\"mount\":\"$not_disk"
+done
+usage lacks "nothing written" "write: "
+nothing_ran server-usage
+# Never waits for recipe-run: a lock that is taken doesn't hold it up.
+RSTATE="$WORK/recipes-replock" RRES="$WORK/results-locked" usage ok "a recipe-run that runs: answers all the same" '"disks":{"state":"ok"'
+absent "never takes recipe-run's lock" "lock: "
+REP='' usage ok "without df or meminfo: unknown" '{"disks":{"state":"unknown","disks":[]},"memory":{"state":"unknown","total":null,"used":null,"available":null},"swap":{"state":"unknown","total":null,"used":null,"available":null}}'
+mkdir -p "$WORK/use-sys-odd"
+printf 'Filesystem Type 1B-blocks Used Avail IUsed IFree Mounted on\n' > "$WORK/use-sys-odd/df"
+printf '%s\n' 'MemTotal:        1000 kB' 'MemAvailable:    2000 kB' 'SwapTotal:       1000' 'SwapFree:        1000 kB' > "$WORK/use-sys-odd/meminfo"
+REP="$WORK/use-sys-odd" usage ok "no disk: an empty list" '{"disks":{"state":"ok","disks":[]}'
+REP="$WORK/use-sys-odd" usage ok "more available than the total: unknown" '"memory":{"state":"unknown"'
+REP="$WORK/use-sys-odd" usage ok "a value without kB: unknown" '"swap":{"state":"unknown"'
+printf 'MemTotal: 1000 kB\nMemAvailable: 1000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n' > "$WORK/use-sys-odd/meminfo"
+REP="$WORK/use-sys-odd" usage ok "no swap: zero" '"memory":{"state":"ok","total":1024000,"used":0,"available":1024000},"swap":{"state":"ok","total":0,"used":0,"available":0}'
+usage refuse "an argument" "usage: server-usage" --json
+usage refuse "two arguments" "usage: server-usage" / x
+AS=ploi usage refuse "only the deploy user" "$GATE"
 
 echo "== server-reboot"
 REBOOT_TIMER='--collect --on-active=5 --timer-property=AccuracySec=1s --timer-property=RemainAfterElapse=no --setenv=PATH=/usr/sbin:/usr/bin:/sbin:/bin --'

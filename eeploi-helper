@@ -42,8 +42,9 @@ CALLER="${SUDO_USER:-}"
 # recipes release (a folder with its files) and EEPLOI_HELPER_RECIPES_RESULTS for which steps and
 # checks fail ("fail <path>" lines) and whether another run holds the lock ("locked"),
 # EEPLOI_HELPER_MINISIGN for a minisign outside PATH, EEPLOI_HELPER_NOW for the time recipe-run writes
-# in its state, EEPLOI_HELPER_REPORT for what server-report reads from the system (a folder with the
-# files kernel, uptime, failed and ss, the output of uname -r, /proc/uptime, systemctl --failed and ss),
+# in its state, EEPLOI_HELPER_REPORT for what server-report and server-usage read from the system (a
+# folder with the files kernel, uptime, failed, ss, df and meminfo, the output of uname -r, /proc/uptime,
+# systemctl --failed, ss, df and /proc/meminfo),
 # EEPLOI_HELPER_REBOOT_STATE for the file with the time of the last reboot server-reboot started.
 ETC=/etc/eeploi
 NGINX_CONF=/etc/nginx/nginx.conf
@@ -923,7 +924,7 @@ recipes_keep() {
 # server-report: what eeploi did, whether every kept check passes, and how the server is set up now.
 # It reads, never writes (but a work folder in /tmp, removed on exit), needs no network, restarts
 # nothing.
-# D-28: read-only, only the checks and probes recipe-run kept, each checked again before it runs.
+# D-44: read-only, JSON only, only the checks and probes recipe-run kept, each checked again before it runs.
 
 # A probe's line: a key, a space, a printable value with no space at its end (PROBES.md).
 # D-30: a probe's lines only by this pattern, never its stderr; a failed probe shows no lines.
@@ -1037,8 +1038,8 @@ report_notes() {
   tr '\t' ' ' | tr -cd '\n\40-\176' | sed 's/^ *//; s/ *$//; /^$/d' | head -n "$NOTE_LINES" | cut -c1-300
 }
 
-# report_read <stand-in> <command...>: what a command prints, its stderr dropped. A dry run reads the
-# stand-in file in EEPLOI_HELPER_REPORT, and fails without it.
+# report_read <stand-in> <command...>: what a command prints, its stderr dropped; false when the
+# command fails. A dry run reads the stand-in file in EEPLOI_HELPER_REPORT, and fails without it.
 report_read() {
   local file=$1
   shift
@@ -1162,9 +1163,6 @@ json_lines() {
   printf ']'
 }
 
-# row <first column> <rest>: a line of the text report, the first column padded.
-row() { printf '%-14s %s\n' "$1" "$2"; }
-
 # report_when <time>: a time from the state, none without a state, not-recorded in a state from
 # before the helper wrote times.
 report_when() {
@@ -1182,73 +1180,7 @@ report_fits() {
   [ -z "$REP_FIT_WHY" ]
 }
 
-# report_setup: one eeploi set up, or not.
-report_setup() {
-  if [ "$REP_SETUP" = eeploi ]; then echo eeploi; else echo "not set up by eeploi"; fi
-}
-
-# report_text: the report for people, in plain words, the first column padded.
-report_text() {
-  local i line
-  echo "Part 1: what eeploi did"
-  row helper "$VERSION"
-  row setup "$(report_setup)"
-  row recipes "${R_LAST:-none}"
-  row last-run "$(report_when "$R_WHEN")"
-  row first-run "$(report_when "$R_FIRST")"
-  # The state holds the always steps only: recipe-run runs no other.
-  while read -r _ line; do
-    [ -z "$line" ] || row step "always $line"
-  done <<< "$R_RAN"
-  row os "$REP_OS"
-  row kernel "$REP_KERNEL"
-  row uptime "$(report_uptime "$REP_UPTIME")"
-  row values "$REP_VALUES"
-  if [ "$REP_VALUES" = ok ]; then
-    row value "DEPLOY_USER $R_USER"
-    row value "SSH_PORT $R_PORT"
-    row value "PHP $R_PHP"
-  fi
-  echo
-  if [ "$REP_CHECKS" != ran ]; then
-    echo "Part 2: is it right?"
-    row "$REP_CHECKS" "checks: $REP_CHECKS_WHY"
-  else
-    echo "Part 2: is it right? (the checks of recipes $K_RELEASE for $K_TARGET)"
-    [ ${#C_PATH[@]} -gt 0 ] || row none "no checks in the kept set"
-    for ((i = 0; i < ${#C_PATH[@]}; i++)); do
-      row "${C_STATE[i]}" "${C_PATH[i]}"
-      while IFS= read -r line; do
-        [ -z "$line" ] || row '' "  $line"
-      done <<< "${C_NOTES[i]}"
-    done
-  fi
-  echo
-  echo "Part 3: how it is set up now"
-  if [ "$REP_UNITS_STATE" = unknown ]; then row failed-units unknown
-  elif [ -z "$REP_UNITS" ]; then row failed-units none
-  else
-    while IFS= read -r line; do [ -z "$line" ] || row failed-unit "$line"; done <<< "$REP_UNITS"
-  fi
-  if [ "$REP_PORTS_STATE" = unknown ]; then row ports unknown
-  elif [ -z "$REP_PORTS" ]; then row ports none
-  else
-    while IFS= read -r line; do [ -z "$line" ] || row port "$line"; done <<< "$REP_PORTS"
-  fi
-  [ "$REP_PROBES" = ran ] || row "$REP_PROBES" "probes: $REP_PROBES_WHY"
-  for ((i = 0; i < ${#P_NAME[@]}; i++)); do
-    case "${P_STATE[i]}" in
-      failed) row failed "${P_NAME[i]}: probe failed" ;;
-      *) row "${P_STATE[i]}" "${P_NAME[i]}" ;;
-    esac
-    while IFS= read -r line; do
-      [ -z "$line" ] || row '' "  $line"
-    done <<< "${P_LINES[i]}"
-    [ "${P_REJECTED[i]}" -eq 0 ] || row '' "  (not shown: ${P_REJECTED[i]}, not a <key> <value> line or past line $REPORT_LINES)"
-  done
-}
-
-# report_json: the same report, the same words, for eeploi.
+# report_json: the report, as JSON. Every string is printable ASCII (json).
 report_json() {
   local i sep line port names
   printf '{"helper":%s,"setup":%s' "$(json "$VERSION")" "$(json "$REP_SETUP")"
@@ -1285,6 +1217,72 @@ report_json() {
       "$(json_lines "${P_LINES[i]}")" "${P_REJECTED[i]}"
   done
   printf ']}}\n'
+}
+
+# server-usage: how full the server is, in bytes: each disk, memory and swap. It reads only, needs no
+# network and never waits for recipe-run's lock, so it answers within a second.
+# D-45: df and /proc/meminfo only, never du; a df that hangs is stopped after 5 seconds: disks unknown.
+# Disks are these filesystem types only: df never stats a tmpfs, overlay, snap or FUSE mount.
+USAGE_TYPES='ext2 ext3 ext4 xfs btrfs zfs vfat'
+USAGE_DF=(df -l -B1 '--output=source,fstype,size,used,avail,iused,iavail,target')
+for type in $USAGE_TYPES; do USAGE_DF+=(-t "$type"); done
+
+# usage_disks: U_DISKS_STATE (ok, or unknown when df fails) and U_DISKS, a JSON object per filesystem,
+# comma-separated: mount, total, used, free (what df calls available), inodes_used and inodes_free (null
+# on a filesystem without inodes: df shows 0 used and 0 free, or -). Never a loop device. A mount that
+# isn't printable ASCII is left out.
+usage_disks() {
+  local text source fstype size used avail iused ifree mount row sep='' mount_re='^/[ -~]*$' num_re='^(0|[1-9][0-9]{0,17})$'
+  U_DISKS_STATE=unknown U_DISKS=''
+  text=$(report_read df timeout -k 1 5 "${USAGE_DF[@]}") || return 0
+  U_DISKS_STATE=ok
+  # The mount last, so a space in it stays.
+  while read -r source fstype size used avail iused ifree mount; do
+    # The type again, so a row of any other type is never a disk.
+    [[ " $USAGE_TYPES " == *" $fstype "* && $source != /dev/loop* ]] || continue
+    [[ $size =~ $num_re && $used =~ $num_re && $avail =~ $num_re && $mount =~ $mount_re ]] || continue
+    if ! [[ $iused =~ $num_re && $ifree =~ $num_re ]] || [ "$iused$ifree" = 00 ]; then iused=null ifree=null; fi
+    printf -v row '{"mount":%s,"total":%s,"used":%s,"free":%s,"inodes_used":%s,"inodes_free":%s}' \
+      "$(json "$mount")" "$size" "$used" "$avail" "$iused" "$ifree"
+    U_DISKS="$U_DISKS$sep$row"
+    sep=','
+  done <<< "$text"
+}
+
+# usage_memory: U_MEMORY and U_SWAP, JSON objects (usage_part), from MemTotal, MemAvailable, SwapTotal
+# and SwapFree in /proc/meminfo, parsed line by line.
+usage_memory() {
+  # At most 15 digits: kB times 1024 stays well inside bash's 64-bit numbers.
+  local text key value unit mem_total='' mem_avail='' swap_total='' swap_free='' kb_re='^(0|[1-9][0-9]{0,14})$'
+  if text=$(report_read meminfo cat /proc/meminfo); then
+    while read -r key value unit; do
+      [[ $value =~ $kb_re && $unit == kB ]] || continue
+      case "$key" in
+        MemTotal:) mem_total=$value ;;
+        MemAvailable:) mem_avail=$value ;;
+        SwapTotal:) swap_total=$value ;;
+        SwapFree:) swap_free=$value ;;
+      esac
+    done <<< "$text"
+  fi
+  U_MEMORY=$(usage_part "$mem_total" "$mem_avail")
+  U_SWAP=$(usage_part "$swap_total" "$swap_free")
+}
+
+# usage_part <total kB> <available kB>: {"state":"ok","total":…,"used":…,"available":…} in bytes, used
+# the total less what is available; state unknown and nulls when either is missing or available is more
+# than the total.
+usage_part() {
+  if [ -n "$1" ] && [ -n "$2" ] && [ "$2" -le "$1" ]; then
+    printf '{"state":"ok","total":%s,"used":%s,"available":%s}' $(($1 * 1024)) $((($1 - $2) * 1024)) $(($2 * 1024))
+  else
+    printf '{"state":"unknown","total":null,"used":null,"available":null}'
+  fi
+}
+
+# usage_json: the usage, as JSON.
+usage_json() {
+  printf '{"disks":{"state":"%s","disks":[%s]},"memory":%s,"swap":%s}\n' "$U_DISKS_STATE" "$U_DISKS" "$U_MEMORY" "$U_SWAP"
 }
 
 # server-reboot: a clean reboot a few seconds after the call answers, never in the middle of a
@@ -2613,7 +2611,7 @@ case "$command" in
     [ "$result" = ok ] || exit 1 ;;
 
   server-report)
-    { [ $# -eq 0 ] || { [ $# -eq 1 ] && [ "$1" = --json ]; }; } || fail "usage: server-report [--json]"
+    [ $# -eq 0 ] || fail "usage: server-report"
     report_lock
     recipes_state
     # The values and the OS by recipe-run's own rules, without refusing the report.
@@ -2629,10 +2627,10 @@ case "$command" in
     else REP_OS=unknown
     fi
     report_base
-    # Parts 2 and the probes: ran, none (nothing to run) or not-run (they can't run here: exit 1).
+    # The checks and the probes: ran, none (nothing to run) or not-run (they can't run here: exit 1).
     REP_CHECKS=ran REP_CHECKS_WHY='' REP_PROBES=ran REP_PROBES_WHY='' K_RELEASE='' K_TARGET='' K_PATH=() REP_EXIT=0
     if [ -z "$R_LAST" ]; then
-      # D-33: a server without recipe-run state gets part 1 and the base only.
+      # D-33: a server without recipe-run state gets what eeploi did and the base only.
       REP_SETUP=not-eeploi REP_CHECKS=none REP_PROBES=none REP_CHECKS_WHY="not set up by eeploi"
     else
       REP_SETUP=eeploi
@@ -2659,8 +2657,14 @@ case "$command" in
     C_STATE=() C_PATH=() C_NOTES=() P_NAME=() P_STATE=() P_LINES=() P_REJECTED=()
     [ "$REP_CHECKS" != ran ] || report_checks
     [ "$REP_PROBES" != ran ] || report_probes
-    if [ "${1:-}" = --json ]; then report_json; else report_text; fi
+    report_json
     exit "$REP_EXIT" ;;
+
+  server-usage)
+    [ $# -eq 0 ] || fail "usage: server-usage"
+    usage_disks
+    usage_memory
+    usage_json ;;
 
   server-reboot)
     # D-36: reboots the server, with no arguments, for the deploy user only.
