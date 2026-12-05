@@ -250,7 +250,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **What:** `server-report [--json]` takes no other argument, writes nothing but a work folder in `/tmp` (removed on exit), restarts nothing and downloads nothing. It runs only the kept checks and probes: every folder and file of the set root-owned and not writable by others, every path by the manifest's rule, and every file's SHA-256 the one in the list. A set that fails any of this runs nothing: the report shows part 1 and the base, says the checks and probes were not run and why, and exits 1. Checks run as `recipe-run` runs them, probes as `bash <probe>` from `/` with `env -i`; each is stopped after 60 seconds and capped at 64 KB of output. It waits, with a shared lock, for a `recipe-run` that is running.
 - **Why:** a report must never change the server it reports on, and root runs only signed files that root alone can change.
 - **Accepted:** root can change the kept files, the state and the output. The report is for support, not proof.
-- **Where:** `eeploi-helper`
+- **Replaced by:** D-44
 
 ## D-29: The first good run's time is never guessed
 
@@ -373,4 +373,22 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **What:** every pool `php-pool-write` writes holds `php_admin_flag[session.upload_progress.enabled] = off`. Fixed, not a setting. A pool written before gets it the next time `php-pool-write` runs for its site; there is no migration.
 - **Why:** the server turns it off for all of PHP, but it is a per-directory setting, so one line in a site's `.user.ini` would turn it back on for that site. A `php_admin_flag` can't be changed by `.user.ini` or `ini_set()`. Current frameworks don't use it: their upload progress comes from the browser.
 - **Accepted:** until `php-pool-write` runs again for a site, its pool stays unlocked. A pool the helper doesn't write (the stock pool, a panel's pool) has only the server-wide setting.
+- **Where:** `eeploi-helper`
+
+## D-44: server-report gives JSON only, takes no argument
+
+- **Kind:** decision
+- **Decided:** 2026-12-05, #43
+- **What:** `server-report` takes no argument and prints the report as JSON only: the text output and `--json` are gone, and `--json` gets the usage error. Errors and the `usage:` line stay plain text on stderr. The rest of D-28 stays: it writes nothing but a work folder in `/tmp` (removed on exit), restarts nothing and downloads nothing. It runs only the kept checks and probes: every folder and file of the set root-owned and not writable by others, every path by the manifest's rule, and every file's SHA-256 the one in the list. A set that fails any of this runs nothing: the report shows what eeploi did and the base, says the checks and probes were not run and why, and exits 1. Checks run as `recipe-run` runs them, probes as `bash <probe>` from `/` with `env -i`; each is stopped after 60 seconds and capped at 64 KB of output. It waits, with a shared lock, for a `recipe-run` that is running.
+- **Why:** every caller reads the JSON. One output is one thing to keep right and less root code to audit. A report must never change the server it reports on, and root runs only signed files that root alone can change.
+- **Accepted:** root can change the kept files, the state and the output. The report is for support, not proof. A caller that still passes `--json` is refused until it moves.
+- **Where:** `eeploi-helper`
+
+## D-45: server-usage reads df and /proc/meminfo only
+
+- **Kind:** decision
+- **Decided:** 2026-12-05, #43
+- **What:** `server-usage` takes no argument and prints, as JSON in bytes, each local filesystem on a device (`df -l`, a source under `/dev/`, never a loop device: no tmpfs, overlay or snap) with its mount, total, used, free (what `df` calls available) and inodes used and free (`null` where a filesystem has none), and memory and swap (total, used, available) from `MemTotal`, `MemAvailable`, `SwapTotal` and `SwapFree` in `/proc/meminfo`. A mount that isn't printable ASCII is left out. It writes nothing, runs no `du`, and never waits for `recipe-run`'s lock. A `df` that fails or runs past 5 seconds makes the disks `unknown`; memory or swap it can't read is `unknown`.
+- **Why:** a full disk is the most common real outage, and the server page asks every time it opens: the answer must come within a second. `du` can take minutes.
+- **Accepted:** when `df` fails for one mount (a stale network mount is skipped by `-l`), all disks show `unknown`, not the others. Usage per site isn't shown.
 - **Where:** `eeploi-helper`
