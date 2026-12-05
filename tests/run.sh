@@ -2641,6 +2641,7 @@ printf '%s\n' 'Filesystem       Type      1B-blocks        Used       Avail  IUs
   '/dev/sda15       vfat      109422592     6291456   103131136      0       0 /boot/efi' \
   'tank/data        zfs     20000000000        2000 19999998000      -       - /tank' \
   '/dev/sdb         xfs     10000000000        1000  9999999000     11      99 /mnt/my "data"' \
+  '/dev/mapper/vg--shop-data_lv ext4 557370769408 46456786944 482525884416 1422 34634354 /srv/data' \
   "/dev/sdc         ext4    10000000000        1000  9999999000     11      99 /mnt/$(printf 'odd\001')" \
   '/dev/sdd         ext4    10000000000        x     9999999000     11      99 /mnt/bad' \
   '/dev/sde         ext4    010000000000       1000  9999999000     11      99 /mnt/zero' > "$WORK/use-sys/df"
@@ -2652,7 +2653,7 @@ usage() {
   shift 3
   REP=${REP-$WORK/use-sys} "$kind" "$name" "$text" server-usage "$@"
 }
-USAGE_JSON='{"disks":{"state":"ok","disks":[{"mount":"/","total":40000000000,"used":10000000000,"free":28000000000,"inodes_used":120000,"inodes_free":2500000},{"mount":"/boot/efi","total":109422592,"used":6291456,"free":103131136,"inodes_used":null,"inodes_free":null},{"mount":"/tank","total":20000000000,"used":2000,"free":19999998000,"inodes_used":null,"inodes_free":null},{"mount":"/mnt/my \"data\"","total":10000000000,"used":1000,"free":9999999000,"inodes_used":11,"inodes_free":99}]},"memory":{"state":"ok","total":4000526336,"used":1030926336,"available":2969600000},"swap":{"state":"ok","total":2147479552,"used":1048576,"available":2146430976}}'
+USAGE_JSON='{"disks":{"state":"ok","disks":[{"mount":"/","total":40000000000,"used":10000000000,"free":28000000000,"inodes_used":120000,"inodes_free":2500000},{"mount":"/boot/efi","total":109422592,"used":6291456,"free":103131136,"inodes_used":null,"inodes_free":null},{"mount":"/tank","total":20000000000,"used":2000,"free":19999998000,"inodes_used":null,"inodes_free":null},{"mount":"/mnt/my \"data\"","total":10000000000,"used":1000,"free":9999999000,"inodes_used":11,"inodes_free":99},{"mount":"/srv/data","total":557370769408,"used":46456786944,"free":482525884416,"inodes_used":1422,"inodes_free":34634354}]},"memory":{"state":"ok","total":4000526336,"used":1030926336,"available":2969600000},"swap":{"state":"ok","total":2147479552,"used":1048576,"available":2146430976}}'
 ERR_TO=/dev/null usage ok "disks, memory and swap in bytes, only real disks" "$USAGE_JSON"
 USAGE_OUT=$OUT
 check "the JSON and nothing else on stdout" test "$USAGE_OUT" = "$USAGE_JSON"
