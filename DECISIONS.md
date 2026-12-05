@@ -392,3 +392,12 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Why:** a full disk is the most common real outage, and the answer must come within a second. `du` can take minutes. Asking `df` for the disk types only means it never stats a mount another user made, which root may not be allowed to read.
 - **Accepted:** when `df` fails for one disk, all disks show `unknown`, not the others. A disk of another type isn't shown. Usage per site isn't shown.
 - **Where:** `eeploi-helper`
+
+## D-46: recipes.conf names the provider, and recipe-run and server-report check it
+
+- **Kind:** decision
+- **Decided:** 2026-12-05, PR pending
+- **What:** `/etc/eeploi/recipes.conf` names the server's provider in one line, `PROVIDER=<name>`, by the provider rule (D-21), once, like the other keys, and is refused without it. `recipe-run` refuses a provider argument that differs, before anything is downloaded. `server-report` shows it under `values` as `PROVIDER`, and runs the kept checks and probes only when they were kept for that provider (`not-run` otherwise, with the reason). Without a usable `recipes.conf` the report can't know the provider: the checks don't run (D-32), and the probes run as before.
+- **Why:** the server keeps a record of its own provider, written at first boot, that only root can change, so a caller can't run another provider's release on it, and the gap D-27 accepts is closed. Required, with no fallback: eeploi is in development and no server needs to keep working without the line.
+- **Accepted:** a `recipes.conf` written before its recipes named the provider is refused, as one without `PHP` is: such a server is rebuilt. A helper before this one refuses a `recipes.conf` with the line ("invalid line"), and this one refuses one without it, so the helper and the recipes release that writes the line go out together.
+- **Where:** `eeploi-helper`

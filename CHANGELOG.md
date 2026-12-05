@@ -6,6 +6,8 @@ A pull request adds its line under Unreleased. The pull request that raises `VER
 
 ## Unreleased
 
+- Breaking: `/etc/eeploi/recipes.conf` names the server's provider, `PROVIDER=<name>`, once, and is refused without it. `recipe-run` refuses another provider, and `server-report` runs the kept checks and probes only when they were kept for that provider and shows it under `values` as `PROVIDER`. An older helper refuses a `recipes.conf` with this line, so this version ships together with the recipes release that writes it. See README, Settings on the server.
+
 ## 1.4.0
 
 Gives the server report as JSON only, and shows how full a server is.

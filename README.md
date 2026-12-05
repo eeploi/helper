@@ -142,7 +142,7 @@ Two optional files, both owned by root and not writable by anyone else. The help
 |---|---|
 | `/etc/eeploi/helper.conf` | `DEPLOY_USER=<user>`, when the deploy user is not `eeploi`. Only that line and comments are allowed. The file is read, never run |
 | `/etc/eeploi/new-server` | Marker written when eeploi created the server. Without it, `firewall-close-22` refuses. On a server you bring yourself, eeploi never touches the SSH port or the firewall |
-| `/etc/eeploi/recipes.conf` | The values the recipes use, written at the first boot: `DEPLOY_USER=<user>` (the same as the helper's), `SSH_PORT=<port>` (`22`, or `10000` to `32767`) and `PHP=<version>` (`N.N`), each once, and comments. Read line by line, never run. Without it, `recipe-run` refuses |
+| `/etc/eeploi/recipes.conf` | The values the recipes use, written at the first boot: `DEPLOY_USER=<user>` (the same as the helper's), `SSH_PORT=<port>` (`22`, or `10000` to `32767`), `PHP=<version>` (`N.N`) and `PROVIDER=<name>` (the server's provider, `a-z`, `0-9` and `-`), each once, and comments. Read line by line, never run. Without it, `recipe-run` refuses |
 
 The helper writes two folders there itself: `/etc/eeploi/sites` (the registry, see [Site users](#site-users)) and `/etc/eeploi/redis`. The same rules apply to them.
 
@@ -214,7 +214,7 @@ A server eeploi creates is built at its first boot by the steps of an [eeploi re
 sudo eeploi-helper recipe-run 0.4.0 hetzner
 ```
 
-1. Checks the version (`x.y.z`) and the provider (`a-z`, `0-9` and `-`), reads `/etc/eeploi/recipes.conf` (see [Settings on the server](#settings-on-the-server)) and this server's OS from `/etc/os-release` (`ID` and `VERSION_ID`, read line by line, never run), such as `ubuntu-26.04`.
+1. Checks the version (`x.y.z`) and the provider (`a-z`, `0-9` and `-`), reads `/etc/eeploi/recipes.conf` (see [Settings on the server](#settings-on-the-server)), refuses a provider that differs from its `PROVIDER`, and reads this server's OS from `/etc/os-release` (`ID` and `VERSION_ID`, read line by line, never run), such as `ubuntu-26.04`.
 2. Refuses a release older than the last one that ran well here. The same release may run again.
 3. Downloads the release's manifest for that provider and OS, `recipes-<version>-<provider>-<os>.manifest`, and its `.minisig` from GitHub, and checks the signature with the recipes key built into the helper (`RECIPES_PUBKEY`, a key of its own, apart from the helper's). Only a prehashed signature is accepted, a legacy one is refused. A bad signature stops it: nothing else is downloaded, nothing runs.
 4. Reads the manifest line by line: `format 1`, the `release` asked for, the `target` `<provider> <os>` of this server, a `min-helper` no newer than this helper, then a `step` line per step in run order (its SHA-256, its marker `first-boot`, `always` or `window`, and its path) and a `file` line per other file. A path that is absolute, has an empty part or a part that starts with `.` or `-` (so no `.` or `..`), or appears twice is refused.
@@ -246,7 +246,7 @@ sudo eeploi-helper server-report
 
 One call shows how a server eeploi built is set up, as JSON. It takes no argument (`--json` is gone since 1.4.0: the output is always JSON). Errors and the `usage:` line are plain text on stderr. It reads only: it writes nothing (but a work folder in `/tmp`, removed on exit), restarts nothing and downloads nothing. It waits while a `recipe-run` runs.
 
-1. **What eeploi did:** the helper's version; the recipes release of the last good `recipe-run`, when it ran and when the first good one was (`not-recorded` for a state from before 1.2.0); the steps it ran, with their marker; the OS (`ID` and `VERSION_ID` from `/etc/os-release`), kernel and uptime; the values from `/etc/eeploi/recipes.conf`.
+1. **What eeploi did:** the helper's version; the recipes release of the last good `recipe-run`, when it ran and when the first good one was (`not-recorded` for a state from before 1.2.0); the steps it ran, with their marker; the OS (`ID` and `VERSION_ID` from `/etc/os-release`), kernel and uptime; the values from `/etc/eeploi/recipes.conf`, the provider among them.
 2. **Is it right:** every check `recipe-run` kept, run as `recipe-run` runs it, `ok` or `failed`, with what it printed as notes.
 3. **How it is set up now:** the failed units (`systemctl --failed`, names only), the listening TCP ports with their process names (`ss -tlnpH`, never an address or a process id), then every kept probe of the recipes (eeploi/recipes `PROBES.md`), in manifest order, under its name: `ok` with its lines, `failed` ("probe failed": it exited non-zero, and shows no lines) or `not-installed` (no lines: its software isn't there). A probe runs as `bash <probe>` as root, from `/`, with only `PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LC_ALL=C TMPDIR=/tmp`. Only its lines that match `^[a-z][a-z0-9_-]* [[:print:]]*[^[:space:]]$` are shown, the others counted; its stderr never.
 
@@ -262,7 +262,7 @@ Each part has a `state`: the checks and probes `ran`, `none` or `not-run`; each 
 
 - A server without `recipe-run` state shows `"setup":"not-eeploi"`, what eeploi did and the base: no checks and no probes.
 - A server whose last good `recipe-run` was before 1.2.0 has no kept set yet: "none kept".
-- A kept set that fails its checks, is of another release than the last good run, or was kept for another OS than `os-release` names (the provider isn't checked on the server): what eeploi did and the base, and the checks and probes are `not-run`, with the reason. Exit `1`.
+- A kept set that fails its checks, is of another release than the last good run, was kept for another OS than `os-release` names, or for another provider than `recipes.conf` names: what eeploi did and the base, and the checks and probes are `not-run`, with the reason. Exit `1`.
 - A `recipes.conf` that can't be used: the same for the checks only; the probes take no values and still run.
 
 Exit `0`: the report is whole, whether the checks pass or not. `1`: the checks or probes could not run. `64`: refused (an argument, a state or lock it can't trust, a `recipe-run` that keeps running).
