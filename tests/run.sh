@@ -2456,6 +2456,11 @@ AS=root fb refuse "through sudo, as root" "$FB_GATE" first-boot 0.4.0 hetzner
 AS=ploi fb refuse "through sudo, as another user" "$FB_GATE" first-boot 0.4.0 hetzner
 RUID=1000 fb refuse "not root" "$FB_GATE" first-boot 0.4.0 hetzner
 RUID='' fb refuse "the real user id, which is not root here" "$FB_GATE" first-boot 0.4.0 hetzner
+if [ "$(id -u)" != 0 ]; then
+  DRYRUN='' fb refuse "EEPLOI_HELPER_UID ignored without dry run" "$FB_GATE" first-boot 0.4.0 hetzner
+else
+  echo "note: the tests run as root here, skipped the user id override test"
+fi
 # Every other subcommand keeps the deploy user's one way in.
 fb refuse "root itself: no other subcommand" "$GATE" version
 fb refuse "root itself: no recipe-run" "$GATE" recipe-run 0.4.0 hetzner

@@ -27,7 +27,8 @@ FETCH=(curl -q --fail --silent --show-error --location --proto '=https' --proto-
 SEMVER_RE='^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$'
 INSTALL_PATH=/usr/local/sbin/eeploi-helper
 
-# D-12: the dry run and its overrides come from the environment, which sudo resets.
+# D-12: the dry run and its overrides come from the environment, which sudo resets (first-boot's
+# is root's own, D-47).
 DRY="${EEPLOI_HELPER_DRY_RUN:-}"
 CALLER="${SUDO_USER:-}"
 
@@ -1858,8 +1859,8 @@ db_create_sql() {
 }
 
 if [ "${1:-}" = first-boot ]; then
-  # D-47: first-boot alone is for root itself, at the first boot, never through sudo (sudo always
-  # sets SUDO_USER).
+  # D-47: first-boot alone is for root itself, at the first boot, never through sudo (sudo sets
+  # SUDO_USER, and under the rule's env_reset (D-12) a caller can't clear it).
   [ -z "$CALLER" ] && [ "$RUN_UID" = 0 ] || fail "first-boot runs as root itself, never through sudo"
   CALLER=root
 else

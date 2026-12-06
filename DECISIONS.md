@@ -31,7 +31,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 
 - **Kind:** decision
 - **Decided:** 2026-11-15, PR #14
-- **What:** the helper runs only through sudo, with `SUDO_USER` the deploy user (`eeploi`, or `DEPLOY_USER` in `/etc/eeploi/helper.conf`, never `root`). The sudo rule names the helper's path and nothing else. Other users, the panels' users among them, are refused for every subcommand.
+- **What:** the helper runs only through sudo, with `SUDO_USER` the deploy user (`eeploi`, or `DEPLOY_USER` in `/etc/eeploi/helper.conf`, never `root`). The sudo rule names the helper's path and nothing else. Other users, the panels' users among them, are refused for every subcommand. One exception since 1.6.0: `first-boot`, for root itself (D-47).
 - **Why:** one caller, one rule. Before 1.0.2 the panels' users could call the subcommands that take no site user; nothing eeploi does needs that.
 - **Where:** `eeploi-helper`
 
@@ -115,7 +115,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Kind:** accepted risk
 - **Decided:** 2026-11-08, 1.0.0
 - **What:** `EEPLOI_HELPER_DRY_RUN` and the test overrides (`EEPLOI_HELPER_ETC` and the others) are read from the environment. The overrides count only in a dry run.
-- **Why:** the tests run the real file, not a copy made for them. sudo's default `env_reset` drops these variables, and the sudo rule for the helper keeps that default.
+- **Why:** the tests run the real file, not a copy made for them. sudo's default `env_reset` drops these variables, and the sudo rule for the helper keeps that default. `first-boot` is called by root without sudo, so there the environment is root's own (D-47).
 - **Where:** `eeploi-helper`
 
 ## D-13: Prehashed signatures only
@@ -406,7 +406,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 
 - **Kind:** decision
 - **Decided:** 2026-12-06, 1.6.0
-- **What:** `first-boot <version> <provider>` is the one subcommand root calls itself, from a new server's first boot: the user id must be 0 and `SUDO_USER` empty, so a call through sudo is refused, from any user. Every other subcommand keeps D-2, and `first-boot` keeps D-1. It is refused once `/var/lib/eeploi/recipes/state` is there (a good run happened here), checked under `recipe-run`'s lock. It checks, downloads and verifies as `recipe-run` does, also needs `first-boot/start.sh` in the manifest, and runs every step in manifest order, whatever its marker, each after `stack/start.sh`, `stack/values.sh` and `first-boot/start.sh`. Then every check, the state (with the `always` steps only, so `recipe-run` compares those) and the kept set, as `recipe-run`. It reads no first-boot values: the steps read their own.
+- **What:** `first-boot <version> <provider>` is the one subcommand root calls itself, from a new server's first boot: the user id must be 0 and `SUDO_USER` empty, so a call through sudo is refused, from any user. This rests on the sudo rule's `env_reset` (D-12): a rule that let the caller set `SUDO_USER` would let it through. Every other subcommand keeps D-2, and `first-boot` keeps D-1. It is refused once `/var/lib/eeploi/recipes/state` is there (a good run happened here), checked under `recipe-run`'s lock. It checks, downloads and verifies as `recipe-run` does, also needs `first-boot/start.sh` in the manifest, and runs every step in manifest order, whatever its marker, each after `stack/start.sh`, `stack/values.sh` and `first-boot/start.sh`. Then every check, the state (with the `always` steps only, so `recipe-run` compares those) and the kept set, as `recipe-run`. It reads no first-boot values: the steps read their own.
 - **Why:** the first boot runs the signed recipes release instead of steps written into the server's user data. Root can already do anything, so a caller that is root gains nothing; the deploy user's way in, the one sudo rule, is unchanged, and through it `first-boot` is refused. One run per server: after a good run only `recipe-run` updates it.
 - **Accepted:** a first boot with a failed step leaves no state, and one with only a failed check leaves one, as `recipe-run` does; either way it exits 1, and such a server is rebuilt, never run again or given a `recipe-run`. `{name}` renders as `recipe-run` at a first boot too, as the recipes expect. On this path the environment is root's own, not one sudo reset, so the dry-run settings (D-12) come from it; root can change the server anyway.
 - **Where:** `eeploi-helper`
