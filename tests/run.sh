@@ -2121,9 +2121,9 @@ echo "== recipe-run: the package"
 # changed source.
 package() {
   local src="$WORK/rsrc-$1"
-  cp -R "$WORK/rsrc" "$src"
+  cp -R "$WORK/rsrc${FROM:+-$FROM}" "$src"
   (cd "$src" && eval "$2")
-  cp -R "$WORK/rel-good" "$WORK/rel-$1"
+  cp -R "$WORK/rel-${FROM:-good}" "$WORK/rel-$1"
   rpack "$src" "$WORK/rel-$1/recipes-0.4.0.tar.gz" "${3:-}"
 }
 package changed 'printf "echo changed\n" >> stack/07-updates.sh'
@@ -2475,10 +2475,7 @@ ETC_DIR="$WORK/etc-sites" fb refuse "no recipes.conf" "recipes.conf: this server
 BIN="$WORK/recipes-placeholder-helper" fb refuse "placeholder recipes key" "no recipes key in this build (RECIPES_PUBKEY is the placeholder), first-boot refused" first-boot 0.4.0 hetzner
 RDL="$WORK/rel-otherkey" fb refuse "a bad signature" "signature check failed: $M, nothing ran" first-boot 0.4.0 hetzner
 nothing_ran "first-boot: a bad signature"
-cp -R "$WORK/rsrc-fb" "$WORK/rsrc-fbchanged"
-printf 'echo changed\n' >> "$WORK/rsrc-fbchanged/ubuntu-26.04/01-packages.sh"
-cp -R "$WORK/rel-fb" "$WORK/rel-fbchanged"
-rpack "$WORK/rsrc-fbchanged" "$WORK/rel-fbchanged/recipes-0.4.0.tar.gz"
+FROM=fb package fbchanged 'printf "echo changed\n" >> ubuntu-26.04/01-packages.sh'
 RDL="$WORK/rel-fbchanged" fb refuse "a changed file" "changed file: ubuntu-26.04/01-packages.sh" first-boot 0.4.0 hetzner
 nothing_ran "first-boot: a changed file"
 RDL="$WORK/rel-min-high" fb refuse "min-helper higher than this helper" "needs eeploi-helper $NEXT_MINOR or newer" first-boot 0.4.0 hetzner

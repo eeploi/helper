@@ -578,9 +578,7 @@ RECIPE_START=stack/start.sh
 RECIPE_VALUES=stack/values.sh
 # first-boot runs every step after this one too, and a release must have it then.
 RECIPE_FIRST_START='first-boot/start.sh'
-# FIRST_BOOT: 1 while first-boot runs, empty for recipe-run. R_STARTS: the files every step runs after,
-# in order.
-FIRST_BOOT=
+# R_STARTS: the files every step runs after, in order.
 R_STARTS=("$RECIPE_START" "$RECIPE_VALUES")
 
 # A path in a recipes release: relative, no empty part, no part that starts with . (so no . or ..) or -.
@@ -788,7 +786,7 @@ recipes_manifest() {
 }
 
 # recipes_steps <i>: entry i is a step this run may run: an always step, or for first-boot any step.
-recipes_steps() { [[ ${R_KIND[$1]} == always ]] || { [ -n "$FIRST_BOOT" ] && [[ ${R_KIND[$1]} != file ]]; }; }
+recipes_steps() { [[ ${R_KIND[$1]} == always ]] || { [ "$command" = first-boot ] && [[ ${R_KIND[$1]} != file ]]; }; }
 
 # recipes_index <path>: R_I is that path's entry in the manifest; false when it has none.
 recipes_index() {
@@ -2579,7 +2577,6 @@ case "$command" in
       # D-47: one first boot per server: never after a good run here, checked under the lock.
       [ ! -e "$RECIPES_STATE/state" ] && [ ! -L "$RECIPES_STATE/state" ] \
         || fail "a recipes state is already here ($RECIPES_STATE/state): first-boot refused"
-      FIRST_BOOT=1
       R_STARTS+=("$RECIPE_FIRST_START")
     fi
     recipes_state
