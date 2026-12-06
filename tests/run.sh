@@ -1778,13 +1778,13 @@ rpack() {
   # shellcheck disable=SC2046,SC2086 # the paths have no spaces
   (cd "$1" && COPYFILE_DISABLE=1 tar -czf "$2" $(cut -d' ' -f2 <<< "$RELEASE_STEPS") $RELEASE_FILES ${3:-} 2> /dev/null)
 }
-# remanifest <name> <command...>: the good release, its manifest changed by the command (a filter),
-# then signed again.
+# remanifest <name> <command...>: the good release (or $WORK/rel-$FROM), its manifest changed by the
+# command (a filter), then signed again.
 remanifest() {
-  local name=$1 m="$WORK/rel-$1/recipes-0.4.0-hetzner-ubuntu-26.04.manifest"
+  local name=$1 m="$WORK/rel-$1/recipes-0.4.0-hetzner-ubuntu-26.04.manifest" from="$WORK/rel-${FROM:-good}"
   shift
-  cp -R "$WORK/rel-good" "$WORK/rel-$name"
-  "$@" < "$WORK/rel-good/${m##*/}" > "$m"
+  cp -R "$from" "$WORK/rel-$name"
+  "$@" < "$from/${m##*/}" > "$m"
   rsign "$m"
 }
 release good
@@ -2246,10 +2246,11 @@ absent "a path that is a folder: no size error" "integer expression"
 RDL="$WORK/rel-extra" recipe ok "a file the manifest doesn't list is never read" "result ok" recipe-run 0.4.0 hetzner
 absent "the extra file never runs" "echo extra"
 # Placeholders: only the values, and only in the files a run uses.
-# place_release <name> <path> <text>: the good source with one file changed, as a release of its own.
+# place_release <name> <path> <text>: the good source (or $WORK/rsrc-$FROM) with one file changed, as a
+# release of its own.
 place_release() {
   mkdir -p "$WORK/rsrc-$1"
-  cp -R "$WORK/rsrc/." "$WORK/rsrc-$1"
+  cp -R "$WORK/rsrc${FROM:+-$FROM}/." "$WORK/rsrc-$1"
   RSRC="$WORK/rsrc-$1" rfile "$2" "$3"
   RSRC="$WORK/rsrc-$1" release "$1"
 }
@@ -2442,21 +2443,6 @@ fbfile first-boot/start.sh 'echo first-boot-start {user}\n'
 fbfile first-boot/00-lock-root.sh 'echo lock-root\n'
 fbfile ubuntu-26.04/01-packages.sh 'echo packages {php}\n'
 RSRC="$WORK/rsrc-fb" release fb
-# fb_release <name> <path> <text>: the first-boot source with one file changed, as a release of its own.
-fb_release() {
-  mkdir -p "$WORK/rsrc-$1"
-  cp -R "$WORK/rsrc-fb/." "$WORK/rsrc-$1"
-  RSRC="$WORK/rsrc-$1" rfile "$2" "$3"
-  RSRC="$WORK/rsrc-$1" release "$1"
-}
-# fb_manifest <name> <command...>: the first-boot release, its manifest changed by the command, signed again.
-fb_manifest() {
-  local name=$1
-  shift
-  cp -R "$WORK/rel-fb" "$WORK/rel-$name"
-  "$@" < "$WORK/rel-fb/$M" > "$WORK/rel-$name/$M"
-  rsign "$WORK/rel-$name/$M"
-}
 # fb <ok|refuse|fails|lacks> <name> <expected> <args...>: as root itself (no SUDO_USER, user id 0), with
 # the first-boot release.
 fb() { local kind=$1; shift; AS=${AS-} RUID=${RUID-0} RDL=${RDL:-$WORK/rel-fb} recipe "$kind" "$@"; }
@@ -2508,8 +2494,8 @@ RRES="$WORK/results-locked" fb refuse "another run holds the lock" "another reci
 nothing_ran "first-boot: another run holds the lock"
 
 echo "== first-boot: the release"
-fb_manifest fbnostart sed '/ first-boot\/start.sh$/d'
-fb_manifest fbstartstep sed 's#^file \([0-9a-f]*\) first-boot/start.sh$#step \1 always 0.1.0 0.1.0 - first-boot/start.sh#'
+FROM=fb remanifest fbnostart sed '/ first-boot\/start.sh$/d'
+FROM=fb remanifest fbstartstep sed 's#^file \([0-9a-f]*\) first-boot/start.sh$#step \1 always 0.1.0 0.1.0 - first-boot/start.sh#'
 RDL="$WORK/rel-fbnostart" fb refuse "no first-boot/start.sh" "no first-boot/start.sh in the manifest" first-boot 0.4.0 hetzner
 nothing_ran "no first-boot/start.sh"
 RDL="$WORK/rel-fbstartstep" fb refuse "first-boot/start.sh as a step" "no first-boot/start.sh in the manifest" first-boot 0.4.0 hetzner
@@ -2517,12 +2503,12 @@ RDL="$WORK/rel-fbnostart" ERR_TO=/dev/null recipe ok "recipe-run needs no first-
 # Placeholders: the five values only, now also in first-boot and window steps and first-boot's start.
 RDL="$WORK/rel-good" fb refuse "a placeholder in a first-boot step" "a placeholder first-boot can't fill in: {report_url} in first-boot/00-lock-root.sh" first-boot 0.4.0 hetzner
 nothing_ran "a placeholder in a first-boot step"
-fb_release fbwindow ubuntu-26.04/01-packages.sh 'apt-get install {database}\n'
+FROM=fb place_release fbwindow ubuntu-26.04/01-packages.sh 'apt-get install {database}\n'
 RDL="$WORK/rel-fbwindow" fb refuse "a placeholder in a window step" "a placeholder first-boot can't fill in: {database} in ubuntu-26.04/01-packages.sh" first-boot 0.4.0 hetzner
-fb_release fbstart first-boot/start.sh 'curl {report_url}\n'
+FROM=fb place_release fbstart first-boot/start.sh 'curl {report_url}\n'
 RDL="$WORK/rel-fbstart" fb refuse "a placeholder in first-boot/start.sh" "a placeholder first-boot can't fill in: {report_url} in first-boot/start.sh" first-boot 0.4.0 hetzner
 # shellcheck disable=SC2016 # bash's own braces
-fb_release fbbraces first-boot/00-lock-root.sh 'for user in a; do echo "${user}"; done\n'
+FROM=fb place_release fbbraces first-boot/00-lock-root.sh 'for user in a; do echo "${user}"; done\n'
 RDL="$WORK/rel-fbbraces" fb refuse "a value in bash's braces in a first-boot step" "a value in bash's own braces, which first-boot can't fill in safely: first-boot/00-lock-root.sh" first-boot 0.4.0 hetzner
 # recipe-run still never reads first-boot and window steps, or first-boot's start.
 for name in fbwindow fbstart fbbraces; do
