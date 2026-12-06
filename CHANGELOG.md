@@ -6,6 +6,12 @@ A pull request adds its line under Unreleased. The pull request that raises `VER
 
 ## Unreleased
 
+## 1.6.0
+
+A new server's first boot runs from the signed recipes release.
+
+### Added
+
 - `first-boot <version> <provider>`: builds a new server at its first boot from a signed recipes release, every step whatever its marker, then every check, the state and the kept set. Root itself only, never through sudo, and refused once a good run happened here. `first-boot/start.sh` is required in its manifest. `recipe-run` and every other subcommand are unchanged. See README, First boot.
 
 ## 1.5.0
