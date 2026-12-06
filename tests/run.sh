@@ -2597,6 +2597,84 @@ RRES="$WORK/results-check" fb fails "a failed check keeps the state" "write: $WO
 has "a failed check: result failed" "result failed"
 fb lacks "never reads first-boot.conf" "first-boot.conf" first-boot 0.4.0 hetzner
 
+echo "== first-boot: the output contract"
+# The recipes' first-boot failure report reads these lines and exit codes. A change here breaks it:
+# change it only together with the recipes.
+# fb_lines: the result lines of the last call's stdout, in order; each must be one of the contract's.
+fb_lines() {
+  local line re='^(first-boot [0-9.]+ [a-z0-9-]+ [a-z0-9.-]+|step (ran|same|failed|skipped) [^ ]+|check (ok|failed) [^ ]+|result (ok|failed))$'
+  LINES='' BAD=''
+  while IFS= read -r line; do
+    case "$line" in 'first-boot '*|'step '*|'check '*|'result '*) ;; *) continue ;; esac
+    if [[ $line =~ $re ]]; then LINES="$LINES$line"$'\n'; else BAD="$BAD$line"$'\n'; fi
+  done <<< "$OUT"
+}
+# contract <name> <exit> <lines> <args...>: first-boot exits with that code, and its stdout has exactly
+# those result lines (none for a refusal), each in the contract's form.
+contract() {
+  local name=$1 code=$2 lines=$3
+  shift 3
+  ERR_TO=/dev/null fb call "$@"
+  fb_lines
+  if [ "$CODE" -eq "$code" ] && [ -z "$BAD" ] && [ "$LINES" = "${lines:+$lines$'\n'}" ]; then pass; else failure "contract: $name" "exit $CODE, expected $code and exactly:
+$lines
+got:
+$LINES${BAD:+not in the contract:
+$BAD}"; fi
+}
+contract "a good run: exit 0" 0 "first-boot 0.4.0 hetzner ubuntu-26.04
+step ran first-boot/00-lock-root.sh
+step ran stack/00-apt-retries.sh
+step ran ubuntu-26.04/01-packages.sh
+step ran stack/07-updates.sh
+step ran stack/09-logs.sh
+check ok first-boot/00-lock-root.check.sh
+check ok stack/00-apt-retries.check.sh
+check ok stack/07-updates.check.sh
+check ok stack/09-logs.check.sh
+result ok" first-boot 0.4.0 hetzner
+RRES="$WORK/results-fbstep" contract "a failed step: the rest skipped, every check, exit 1" 1 "first-boot 0.4.0 hetzner ubuntu-26.04
+step ran first-boot/00-lock-root.sh
+step ran stack/00-apt-retries.sh
+step failed ubuntu-26.04/01-packages.sh
+step skipped stack/07-updates.sh
+step skipped stack/09-logs.sh
+check ok first-boot/00-lock-root.check.sh
+check ok stack/00-apt-retries.check.sh
+check ok stack/07-updates.check.sh
+check ok stack/09-logs.check.sh
+result failed" first-boot 0.4.0 hetzner
+RRES="$WORK/results-check" contract "a failed check: exit 1" 1 "first-boot 0.4.0 hetzner ubuntu-26.04
+step ran first-boot/00-lock-root.sh
+step ran stack/00-apt-retries.sh
+step ran ubuntu-26.04/01-packages.sh
+step ran stack/07-updates.sh
+step ran stack/09-logs.sh
+check ok first-boot/00-lock-root.check.sh
+check ok stack/00-apt-retries.check.sh
+check failed stack/07-updates.check.sh
+check ok stack/09-logs.check.sh
+result failed" first-boot 0.4.0 hetzner
+AS=eeploi contract "refused through sudo: exit 64, no result line" 64 "" first-boot 0.4.0 hetzner
+RSTATE="$WORK/recipes-fbdone" contract "refused after a good run: exit 64, no result line" 64 "" first-boot 0.4.0 hetzner
+RDL="$WORK/rel-otherkey" contract "refused on a bad signature: exit 64, no result line" 64 "" first-boot 0.4.0 hetzner
+# Every step runs as one script: start.sh, the values, first-boot's start, set -euo pipefail, the step.
+fb call first-boot 0.4.0 hetzner
+order=$(awk '
+  /^run: / { step = ($2 ~ /\.check\.sh$/) ? "" : $2; n = 0; next }
+  step == "" { next }
+  /^  # eeploi provisioning/ && n == 0 { n = 1; next }
+  /^  DEPLOY_USER=eeploi$/ && n == 1 { n = 2; next }
+  /^  echo first-boot-start eeploi$/ && n == 2 { n = 3; next }
+  /^  set -euo pipefail$/ && n == 3 { print step; step = ""; next }
+' <<< "$OUT")
+if [ "$order" = "first-boot/00-lock-root.sh
+stack/00-apt-retries.sh
+ubuntu-26.04/01-packages.sh
+stack/07-updates.sh
+stack/09-logs.sh" ]; then pass; else failure "contract: every step after the start files, in order" "$order
+$OUT"; fi
+
 echo "== server-report"
 # A server eeploi built: recipes.conf, a state and a kept set, and what the system shows (REP). The kept
 # checks and probes are test files: the report's dry run runs them, as root runs them on a server.

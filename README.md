@@ -257,6 +257,12 @@ eeploi-helper first-boot 0.13.0 hetzner
 
 It reads none of the first boot's own values: the steps read them. The output, the system log and the exit codes are those of `recipe-run`, with `first-boot` in place of `recipe-run` and `root` as the caller. As with `recipe-run`, a failed step leaves no state, and a failed check alone leaves one; `first-boot` exits `1` either way, and eeploi builds such a server again.
 
+The recipes' first-boot failure report reads this output, so it is a contract, pinned by the tests' "first-boot: the output contract" cases:
+
+- On stdout, in order: `first-boot <version> <provider> <os>`, then a `step ran|same|failed|skipped <path>` line per step, a `check ok|failed <path>` line per check, and `result ok|failed`.
+- Each step runs as `stack/start.sh`, `stack/values.sh`, `first-boot/start.sh`, `set -euo pipefail` and the step, in that order. Every step runs, whatever its marker.
+- Exit `0` means `result ok`, and `1` means a step or check failed. `64` means it was refused before any step ran, with no result line.
+
 ## Server report
 
 ```bash
