@@ -911,7 +911,7 @@ else
 fi
 # tty_call <args...>: run the helper with a terminal on stdin, through script (util-linux or BSD).
 tty_call() {
-  if script --version 2> /dev/null | grep -q util-linux; then
+  if grep -q util-linux < <(script --version 2> /dev/null); then
     OUT=$(timeout 10 script -qec "$(helper_cmd "$@")" /dev/null < /dev/null 2>&1)
   else
     OUT=$(timeout 10 script -q /dev/null env -i PATH="$PATH" "${HELPER_ENV[@]}" bash "$HELPER" "$@" < /dev/null 2>&1)
@@ -930,7 +930,7 @@ $OUT"; fi
 $OUT"; fi
   # tty_sh <shell line>: run it with a terminal on stdin, stdout and stderr; the line redirects some.
   tty_sh() {
-    if script --version 2> /dev/null | grep -q util-linux; then
+    if grep -q util-linux < <(script --version 2> /dev/null); then
       OUT=$(timeout 10 script -qec "$1" /dev/null < /dev/null 2>&1)
     else
       OUT=$(timeout 10 script -q /dev/null sh -c "$1" < /dev/null 2>&1)
@@ -1797,7 +1797,7 @@ recipes_dir() {
   printf '%b' "$2" > "$WORK/etc-recipes-$1/recipes.conf"
   [ -z "${3:-}" ] || printf '%b' "$3" > "$WORK/etc-recipes-$1/helper.conf"
 }
-recipes_dir good '# Written by step 0 of the eeploi recipes. KEY=value, each key once.\nDEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\n'
+recipes_dir good '# Written by step 0 of the eeploi recipes. KEY=value, each key once.\nDEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
 printf 'NAME="Ubuntu"\nVERSION_ID="26.04"\nID=ubuntu\nID_LIKE=debian\nPRETTY_NAME="Ubuntu 26.04 LTS"\n' > "$WORK/os-release"
 mkdir -p "$WORK/recipes-none"
 # recipe <ok|refuse> <name> <expected> <args...>: with the good values file and the fake recipes key.
@@ -1822,20 +1822,23 @@ recipe refuse "extra argument" "usage: recipe-run <version> <provider>" recipe-r
 for v in 0.4 v0.4.0 0.4.0.1 00.4.0 0.04.0 '0.4.0 ' '0.4.0;id' 10000.0.0 ''; do
   recipe refuse "version '$v'" "invalid version: $v" recipe-run "$v" hetzner
 done
-for p in Hetzner -hetzner hetzner- 'het zner' ../x 'a/b' '' "$(printf 'a%.0s' {1..33})"; do
+# Provider names the rule refuses: as the argument and as PROVIDER in recipes.conf, tested alike.
+BAD_PROVIDERS=(Hetzner -hetzner hetzner- 'het zner' ../x 'a/b' '"hetzner"' '' "$(printf 'a%.0s' {1..33})")
+for p in "${BAD_PROVIDERS[@]}"; do
   recipe refuse "provider '$p'" "invalid provider: $p" recipe-run 0.4.0 "$p"
 done
-RDL="$WORK/rel-do2" recipe ok "provider with a dash and digits" "recipe-run 0.4.0 do-2 ubuntu-26.04" recipe-run 0.4.0 do-2
+recipes_dir provdash 'PROVIDER=do-2\nDEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\n'
+ETC_DIR="$WORK/etc-recipes-provdash" RDL="$WORK/rel-do2" recipe ok "provider with a dash and digits, PROVIDER first" "recipe-run 0.4.0 do-2 ubuntu-26.04" recipe-run 0.4.0 do-2
 AS=ploi recipe refuse "only the deploy user" "$GATE" recipe-run 0.4.0 hetzner
 
 echo "== recipe-run: the values file"
-recipes_dir deploy 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\n' 'DEPLOY_USER=deploy\n'
-recipes_dir port 'DEPLOY_USER=eeploi\nSSH_PORT=10000\nPHP=8.3\n'
-recipes_dir porttop 'PHP=8.4\nSSH_PORT=32767\nDEPLOY_USER=eeploi\n'
-recipes_dir mismatch 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\n'
-recipes_dir mismatch2 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\n' 'DEPLOY_USER=deploy\n'
-recipes_dir root 'DEPLOY_USER=root\nSSH_PORT=22\nPHP=8.4\n'
-recipes_dir baduser 'DEPLOY_USER=Eeploi\nSSH_PORT=22\nPHP=8.4\n'
+recipes_dir deploy 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n' 'DEPLOY_USER=deploy\n'
+recipes_dir port 'DEPLOY_USER=eeploi\nSSH_PORT=10000\nPHP=8.3\nPROVIDER=hetzner\n'
+recipes_dir porttop 'PHP=8.4\nPROVIDER=hetzner\nSSH_PORT=32767\nDEPLOY_USER=eeploi\n'
+recipes_dir mismatch 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
+recipes_dir mismatch2 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n' 'DEPLOY_USER=deploy\n'
+recipes_dir root 'DEPLOY_USER=root\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
+recipes_dir baduser 'DEPLOY_USER=Eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
 recipes_dir extra 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPATH=/tmp\n'
 recipes_dir space 'DEPLOY_USER=eeploi\nSSH_PORT = 22\nPHP=8.4\n'
 recipes_dir export 'DEPLOY_USER=eeploi\nexport SSH_PORT=22\nPHP=8.4\n'
@@ -1843,18 +1846,19 @@ recipes_dir export 'DEPLOY_USER=eeploi\nexport SSH_PORT=22\nPHP=8.4\n'
 recipes_dir inject 'DEPLOY_USER=eeploi\nSSH_PORT=$(id)\nPHP=8.4\n'
 recipes_dir quoted 'DEPLOY_USER=eeploi\nSSH_PORT="22"\nPHP=8.4\n'
 recipes_dir cr 'DEPLOY_USER=eeploi\nSSH_PORT=22\r\nPHP=8.4\n'
-recipes_dir twiceuser 'DEPLOY_USER=eeploi\nDEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\n'
-recipes_dir twiceport 'DEPLOY_USER=eeploi\nSSH_PORT=22\nSSH_PORT=10000\nPHP=8.4\n'
-recipes_dir twicephp 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPHP=8.4\n'
-recipes_dir nouser 'SSH_PORT=22\nPHP=8.4\n'
-recipes_dir noport 'DEPLOY_USER=eeploi\nPHP=8.4\n'
-recipes_dir nophp 'DEPLOY_USER=eeploi\nSSH_PORT=22\n'
+recipes_dir twiceuser 'DEPLOY_USER=eeploi\nDEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
+recipes_dir twiceport 'DEPLOY_USER=eeploi\nSSH_PORT=22\nSSH_PORT=10000\nPHP=8.4\nPROVIDER=hetzner\n'
+recipes_dir twicephp 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPHP=8.4\nPROVIDER=hetzner\n'
+recipes_dir nouser 'SSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
+recipes_dir noport 'DEPLOY_USER=eeploi\nPHP=8.4\nPROVIDER=hetzner\n'
+recipes_dir nophp 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPROVIDER=hetzner\n'
+recipes_dir noprovider 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\n'
 recipes_dir empty ''
-recipes_dir badphp 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.40\n'
-recipes_dir nonl 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4'
-recipes_dir writable 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\n'
+recipes_dir badphp 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.40\nPROVIDER=hetzner\n'
+recipes_dir nonl 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPROVIDER=hetzner\nPHP=8.4'
+recipes_dir writable 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
 chmod 666 "$WORK/etc-recipes-writable/recipes.conf"
-recipes_dir openfolder 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\n'
+recipes_dir openfolder 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
 chmod 777 "$WORK/etc-recipes-openfolder"
 mkdir -p "$WORK/etc-recipes-link" "$WORK/etc-recipes-folder/recipes.conf"
 chmod 755 "$WORK/etc-recipes-link" "$WORK/etc-recipes-folder"
@@ -1879,11 +1883,31 @@ ETC_DIR="$WORK/etc-recipes-twicephp" recipe refuse "PHP twice" "PHP is set twice
 ETC_DIR="$WORK/etc-recipes-nouser" recipe refuse "no DEPLOY_USER" "no DEPLOY_USER in" recipe-run 0.4.0 hetzner
 ETC_DIR="$WORK/etc-recipes-noport" recipe refuse "no SSH_PORT" "no SSH_PORT in" recipe-run 0.4.0 hetzner
 ETC_DIR="$WORK/etc-recipes-nophp" recipe refuse "no PHP" "no PHP in" recipe-run 0.4.0 hetzner
+ETC_DIR="$WORK/etc-recipes-noprovider" recipe refuse "no PROVIDER" "no PROVIDER in $WORK/etc-recipes-noprovider/recipes.conf" recipe-run 0.4.0 hetzner
 ETC_DIR="$WORK/etc-recipes-empty" recipe refuse "empty values file" "no DEPLOY_USER in" recipe-run 0.4.0 hetzner
 ETC_DIR="$WORK/etc-recipes-badphp" recipe refuse "PHP 8.40" "invalid PHP in $WORK/etc-recipes-badphp/recipes.conf: 8.40" recipe-run 0.4.0 hetzner
 for port in 21 23 2222 9999 32768 65535 010000 022 0 ''; do
-  recipes_dir "port-$port" "DEPLOY_USER=eeploi\nSSH_PORT=$port\nPHP=8.4\n"
+  recipes_dir "port-$port" "DEPLOY_USER=eeploi\nSSH_PORT=$port\nPHP=8.4\nPROVIDER=hetzner\n"
   ETC_DIR="$WORK/etc-recipes-port-$port" recipe refuse "SSH port '$port'" "invalid SSH_PORT in $WORK/etc-recipes-port-$port/recipes.conf: $port (22, or 10000 to 32767)" recipe-run 0.4.0 hetzner
+done
+# PROVIDER: by the provider rule, once; recipe-run refuses another provider, before any download.
+recipes_dir provtwice 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\nPROVIDER=hetzner\n'
+RDL="$WORK/rel-do2" recipe refuse "PROVIDER differs from the one asked for" "PROVIDER is hetzner in $WORK/etc-recipes-good/recipes.conf but do-2 was asked for, recipe-run refused" recipe-run 0.4.0 do-2
+absent "PROVIDER differs: nothing downloaded" "download: "
+ETC_DIR="$WORK/etc-recipes-provdash" recipe refuse "PROVIDER do-2, hetzner asked for" "PROVIDER is do-2 in $WORK/etc-recipes-provdash/recipes.conf but hetzner was asked for, recipe-run refused" recipe-run 0.4.0 hetzner
+ETC_DIR="$WORK/etc-recipes-provtwice" recipe refuse "PROVIDER twice" "PROVIDER is set twice in $WORK/etc-recipes-provtwice/recipes.conf" recipe-run 0.4.0 hetzner
+i=0
+# The rule is written twice: literal on recipe-run's argument line, which the recipes CI reads, and in
+# recipes_conf. Both the same.
+# shellcheck disable=SC2016 # the $ are in the helper's text
+rule_arg=$(sed -n 's/^ *\[\[ \$2 =~ \(.*\) \]\] || fail "invalid provider: \$2"$/\1/p' "$HELPER")
+# shellcheck disable=SC2016
+rule_conf=$(sed -n 's/^ *\[\[ \$value =~ \(.*\) \]\] || fail "invalid PROVIDER in .*/\1/p' "$HELPER")
+check "PROVIDER by the same rule as the argument" test -n "$rule_arg" -a "$rule_arg" = "$rule_conf"
+for p in "${BAD_PROVIDERS[@]}"; do
+  i=$((i + 1))
+  recipes_dir "provbad$i" "DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=$p\n"
+  ETC_DIR="$WORK/etc-recipes-provbad$i" recipe refuse "PROVIDER '$p'" "invalid PROVIDER in $WORK/etc-recipes-provbad$i/recipes.conf: $p" recipe-run 0.4.0 hetzner
 done
 ETC_DIR="$WORK/etc-recipes-writable" recipe refuse "values file writable by others" "untrusted values file" recipe-run 0.4.0 hetzner
 ETC_DIR="$WORK/etc-recipes-openfolder" recipe refuse "values file in an open folder" "untrusted values file" recipe-run 0.4.0 hetzner
@@ -2002,7 +2026,8 @@ done
 RDL="$WORK/rel-nosig" recipe refuse "no signature" "download failed: https://github.com/eeploi/recipes/releases/download/v0.4.0/$M.minisig" recipe-run 0.4.0 hetzner
 nothing_ran "no signature"
 RDL="$WORK/rel-bigsig" recipe refuse "signature too large" "download too large: https://github.com/eeploi/recipes/releases/download/v0.4.0/$M.minisig" recipe-run 0.4.0 hetzner
-RDL="$WORK/rel-good" recipe refuse "another provider's release is not there" "download failed: https://github.com/eeploi/recipes/releases/download/v0.4.0/recipes-0.4.0-other-ubuntu-26.04.manifest" recipe-run 0.4.0 other
+recipes_dir other 'DEPLOY_USER=eeploi\nSSH_PORT=22\nPHP=8.4\nPROVIDER=other\n'
+ETC_DIR="$WORK/etc-recipes-other" RDL="$WORK/rel-good" recipe refuse "another provider's release is not there" "download failed: https://github.com/eeploi/recipes/releases/download/v0.4.0/recipes-0.4.0-other-ubuntu-26.04.manifest" recipe-run 0.4.0 other
 RDL="$WORK/rel-good" recipe refuse "a release that is not there" "download failed" recipe-run 0.4.2 hetzner
 
 echo "== recipe-run: the manifest"
@@ -2411,7 +2436,7 @@ echo "== server-report"
 # checks and probes are test files: the report's dry run runs them, as root runs them on a server.
 SECRET='s3cr3t-planted-value'
 BANNED='203.0.113.7'
-recipes_dir rep 'DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\n'
+recipes_dir rep 'DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\nPROVIDER=hetzner\n'
 printf 'APP_KEY=base64:%s\n' "$SECRET" > "$WORK/etc-recipes-rep/.env"
 mkdir -p "$WORK/rep-sys"
 printf '6.8.0-41-generic\n' > "$WORK/rep-sys/kernel"
@@ -2469,7 +2494,7 @@ report() {
 # not_run <what> <reason> [<open>]: the JSON of checks or probes not run, with the whole reason; with
 # open, the reason may go on (a reason that ends in a path the test doesn't repeat).
 not_run() { printf '"%s":{"state":"not-run","reason":"%s%s' "$1" "$2" "$([ -n "${3:-}" ] || echo '"')"; }
-report ok "what eeploi did: the helper" "{\"helper\":\"$CUR\",\"setup\":\"eeploi\",\"recipes\":{\"release\":\"0.4.0\",\"last_run\":\"2026-11-22T10:00:00Z\",\"first_run\":\"2026-11-01T08:00:00Z\",\"steps\":[{\"marker\":\"always\",\"path\":\"stack/00-apt-retries.sh\"},{\"marker\":\"always\",\"path\":\"stack/07-updates.sh\"}]},\"os\":\"ubuntu 26.04\",\"kernel\":\"6.8.0-41-generic\",\"uptime\":\"3 days 4 hours 5 minutes\",\"uptime_seconds\":273900,\"values\":{\"state\":\"ok\",\"DEPLOY_USER\":\"eeploi\",\"SSH_PORT\":\"10022\",\"PHP\":\"8.4\"},"
+report ok "what eeploi did: the helper" "{\"helper\":\"$CUR\",\"setup\":\"eeploi\",\"recipes\":{\"release\":\"0.4.0\",\"last_run\":\"2026-11-22T10:00:00Z\",\"first_run\":\"2026-11-01T08:00:00Z\",\"steps\":[{\"marker\":\"always\",\"path\":\"stack/00-apt-retries.sh\"},{\"marker\":\"always\",\"path\":\"stack/07-updates.sh\"}]},\"os\":\"ubuntu 26.04\",\"kernel\":\"6.8.0-41-generic\",\"uptime\":\"3 days 4 hours 5 minutes\",\"uptime_seconds\":273900,\"values\":{\"state\":\"ok\",\"DEPLOY_USER\":\"eeploi\",\"SSH_PORT\":\"10022\",\"PHP\":\"8.4\",\"PROVIDER\":\"hetzner\"},"
 report ok "logged" "log: eeploi-helper: eeploi: server-report"
 report ok "the checks, run after the values, from /, with a clean environment" '"checks":{"state":"ran","reason":"","release":"0.4.0","target":"hetzner ubuntu-26.04","results":[{"state":"ok","path":"stack/00-apt-retries.check.sh","notes":["user eeploi port 10022 home /root in /"]},{"state":"failed","path":"stack/09-logs.check.sh","notes":["root has a password (set after the first boot)","false"]}]}'
 report ok "failed units by name" '"failed_units":{"state":"ok","units":["nginx.service"]}'
@@ -2583,7 +2608,7 @@ echo "== server-report: recipes.conf it can't use"
 recipes_dir repnone 'x'
 rm "$WORK/etc-recipes-repnone/recipes.conf"
 recipes_dir repbad "DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\nAPP_KEY=$SECRET\n"
-recipes_dir repother 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\n'
+recipes_dir repother 'DEPLOY_USER=deploy\nSSH_PORT=22\nPHP=8.4\nPROVIDER=hetzner\n'
 ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the checks not run" '"values":{"state":"none"}'
 ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the reason" "$(not_run checks "no $WORK/etc-recipes-repnone/recipes.conf")"
 ETC_DIR="$WORK/etc-recipes-repnone" report fails "no recipes.conf: the probes still run" '{"name":"ssh","state":"ok"'
@@ -2603,10 +2628,18 @@ OSREL="$WORK/os-release-2404" report fails "kept for another OS: the checks not 
 OSREL="$WORK/os-release-2404" report fails "kept for another OS: the probes not run" "$(not_run probes 'the kept set is for ubuntu-26.04, this server is ubuntu-24.04')"
 absent "kept for another OS: no probe ran" '"port 10022"'
 OSREL="$WORK/os-release-2404" report fails "kept for another OS: what eeploi did still" '"os":"ubuntu 24.04",'
-# The provider isn't on the server: a set kept for another provider runs.
+# A set kept for another provider than recipes.conf names doesn't run.
 kset otherprovider "$REP_STATE"
 sed 's/^target .*/target other ubuntu-26.04/' "$WORK/recipes-otherprovider/kept/list" > "$WORK/kept-list" && mv "$WORK/kept-list" "$WORK/recipes-otherprovider/kept/list"
-RSTATE="$WORK/recipes-otherprovider" report ok "the provider isn't checked on the server" '{"name":"ssh","state":"ok"'
+RSTATE="$WORK/recipes-otherprovider" report fails "kept for another provider: the checks not run" "$(not_run checks 'the kept set is for provider other, this server is hetzner')"
+RSTATE="$WORK/recipes-otherprovider" report fails "kept for another provider: the probes not run" "$(not_run probes 'the kept set is for provider other, this server is hetzner')"
+absent "kept for another provider: no probe ran" '"port 10022"'
+RSTATE="$WORK/recipes-otherprovider" report fails "kept for another provider: what eeploi did still" '"values":{"state":"ok","DEPLOY_USER":"eeploi","SSH_PORT":"10022","PHP":"8.4","PROVIDER":"hetzner"},'
+recipes_dir repnoprov 'DEPLOY_USER=eeploi\nSSH_PORT=10022\nPHP=8.4\n'
+ETC_DIR="$WORK/etc-recipes-repnoprov" report fails "no PROVIDER: unreadable, the checks not run" '"values":{"state":"unreadable"}'
+# Without a usable recipes.conf the provider is unknown: the checks don't run, the probes still do.
+ETC_DIR="$WORK/etc-recipes-repnoprov" RSTATE="$WORK/recipes-otherprovider" report fails "no PROVIDER, another provider's set: checks not run" "$(not_run checks "$WORK/etc-recipes-repnoprov/recipes.conf can't be used (recipe-run says why)")"
+has "no PROVIDER, another provider's set: the probes still run" '"port 10022"'
 kset newerstate "first 2026-11-01T08:00:00Z\nran 2026-11-22T10:00:00Z\nrelease 0.4.1\n"
 RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: checks not run" "$(not_run checks 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
 RSTATE="$WORK/recipes-newerstate" report fails "a kept set of another release than the state: probes not run" "$(not_run probes 'the kept set is of recipes 0.4.0, the last good run of 0.4.1')"
@@ -3153,7 +3186,7 @@ REL_HEAD=$(rel_git -C "$REL/repo" rev-parse HEAD)
 # rel_script: bin/release in the copy, through script for a terminal (util-linux or BSD).
 rel_script() {
   local run=(env "${REL_ENV[@]}" PATH="$REL/stubs:$PATH" HELPER_KEY="$RKEY.sec" timeout 20 script)
-  if script --version 2> /dev/null | grep -q util-linux; then
+  if grep -q util-linux < <(script --version 2> /dev/null); then
     "${run[@]}" -qec "bash bin/release" /dev/null
   else
     "${run[@]}" -q /dev/null bash bin/release

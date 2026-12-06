@@ -240,7 +240,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Decided:** 2026-11-22, 1.2.0
 - **What:** after every step of a run went well, `recipe-run` keeps the release's checks (`*.check.sh`), probes (`*.probe.sh`) and `stack/values.sh`, as verified against the signed manifest, in `/var/lib/eeploi/recipes/kept`, root-owned, with a `list` of the release, its provider and OS, and each file's SHA-256 in manifest order. The new set is built beside the old one and swapped in right after the state is written. A good run of the same or a newer release replaces it (the same release repairs a set the report can't use), never an older one. A run with a failed step keeps the set before it. A set that can't be written (a full disk, say) leaves the set before, says so on stderr, and doesn't stop the run. The report uses the set only when it is of the last good run's release and was kept for this server's OS (`os-release`); otherwise the checks and probes are `not-run`, with the reason.
 - **Why:** `server-report` then runs what last ran here, with no download, so it works without a network, and never runs checks or probes meant for another release or OS.
-- **Accepted:** a server where no `recipe-run` ran since 1.2.0 has no kept set, and its report shows no checks and no probes. The provider is not checked on the server, until `recipes.conf` names it: the server keeps no record of its own provider, and `recipe-run` takes it as an argument.
+- **Accepted:** a server where no `recipe-run` ran since 1.2.0 has no kept set, and its report shows no checks and no probes. The provider is not checked on the server, until `recipes.conf` names it: the server keeps no record of its own provider, and `recipe-run` takes it as an argument. Closed by D-46.
 - **Where:** `eeploi-helper`
 
 ## D-28: server-report reads, and runs only what recipe-run kept
@@ -391,4 +391,13 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **What:** `server-usage` takes no argument and prints, as JSON in bytes, each local filesystem of a disk type (`df -l -t` ext2, ext3, ext4, xfs, btrfs, zfs or vfat, the type checked again in each row; never a loop device: no tmpfs, overlay, snap or FUSE mount) with its mount, total, used, free (what `df` calls available) and inodes used and free (`null` where a filesystem has none: `df` shows 0 and 0, or `-`), and memory and swap (total, used, available) from `MemTotal`, `MemAvailable`, `SwapTotal` and `SwapFree` in `/proc/meminfo`. A mount that isn't printable ASCII is left out. It writes nothing, runs no `du`, and never waits for `recipe-run`'s lock. A `df` that fails or runs past 5 seconds makes the disks `unknown`; memory or swap it can't read is `unknown`.
 - **Why:** a full disk is the most common real outage, and the answer must come within a second. `du` can take minutes. Asking `df` for the disk types only means it never stats a mount another user made, which root may not be allowed to read.
 - **Accepted:** when `df` fails for one disk, all disks show `unknown`, not the others. A disk of another type isn't shown. Usage per site isn't shown.
+- **Where:** `eeploi-helper`
+
+## D-46: recipes.conf names the provider, and recipe-run and server-report check it
+
+- **Kind:** decision
+- **Decided:** 2026-12-05, 1.5.0
+- **What:** `/etc/eeploi/recipes.conf` names the server's provider in one line, `PROVIDER=<name>`, by the provider rule (D-21), once, like the other keys, and is refused without it. `recipe-run` refuses a provider argument that differs, before anything is downloaded. `server-report` shows it under `values` as `PROVIDER`, and runs the kept checks and probes only when they were kept for that provider (`not-run` otherwise, with the reason). Without a usable `recipes.conf` the report can't know the provider: the checks don't run (D-32), and the probes run as before.
+- **Why:** the server keeps a record of its own provider, written at first boot, that only root can change, so a caller can't run another provider's release on it, and the gap D-27 accepts is closed. Required, with no fallback: eeploi is in development and no server needs to keep working without the line.
+- **Accepted:** a `recipes.conf` written before its recipes named the provider is refused, as one without `PHP` is: such a server is rebuilt. A helper before this one refuses a `recipes.conf` with the line ("invalid line"), and this one refuses one without it, so the helper and the recipes release that writes the line go out together.
 - **Where:** `eeploi-helper`
