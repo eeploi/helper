@@ -145,6 +145,7 @@ NEWER=$NEXT_MAJOR
 #   RSTATE (recipe-run's state folder), RDL (the recipes release, a folder), RRES (steps and checks that fail),
 #   NOW_AT (the time recipe-run writes, and now for server-reboot), REP (what server-report reads from the
 #   system, a folder), RBOOT (server-reboot's file with the last reboot, default none in a folder that is there),
+#   RUID (the user id first-boot checks, default the real one),
 #   ERR_TO (where stderr goes, default with stdout: /dev/null to read stdout alone)
 call() {
   local dry=${DRYRUN-1}
@@ -164,6 +165,7 @@ call() {
     EEPLOI_HELPER_NOW="${NOW_AT:-}" \
     EEPLOI_HELPER_REPORT="${REP:-}" \
     EEPLOI_HELPER_REBOOT_STATE="${RBOOT:-$WORK/reboot-none/reboot}" \
+    EEPLOI_HELPER_UID="${RUID:-}" \
     bash "${BIN:-$HELPER}" "$@" 2> "${ERR_TO:-/dev/stdout}")
   CODE=$?
 }
@@ -1776,13 +1778,13 @@ rpack() {
   # shellcheck disable=SC2046,SC2086 # the paths have no spaces
   (cd "$1" && COPYFILE_DISABLE=1 tar -czf "$2" $(cut -d' ' -f2 <<< "$RELEASE_STEPS") $RELEASE_FILES ${3:-} 2> /dev/null)
 }
-# remanifest <name> <command...>: the good release, its manifest changed by the command (a filter),
-# then signed again.
+# remanifest <name> <command...>: the good release (or $WORK/rel-$FROM), its manifest changed by the
+# command (a filter), then signed again.
 remanifest() {
-  local name=$1 m="$WORK/rel-$1/recipes-0.4.0-hetzner-ubuntu-26.04.manifest"
+  local name=$1 m="$WORK/rel-$1/recipes-0.4.0-hetzner-ubuntu-26.04.manifest" from="$WORK/rel-${FROM:-good}"
   shift
-  cp -R "$WORK/rel-good" "$WORK/rel-$name"
-  "$@" < "$WORK/rel-good/${m##*/}" > "$m"
+  cp -R "$from" "$WORK/rel-$name"
+  "$@" < "$from/${m##*/}" > "$m"
   rsign "$m"
 }
 release good
@@ -2119,9 +2121,9 @@ echo "== recipe-run: the package"
 # changed source.
 package() {
   local src="$WORK/rsrc-$1"
-  cp -R "$WORK/rsrc" "$src"
+  cp -R "$WORK/rsrc${FROM:+-$FROM}" "$src"
   (cd "$src" && eval "$2")
-  cp -R "$WORK/rel-good" "$WORK/rel-$1"
+  cp -R "$WORK/rel-${FROM:-good}" "$WORK/rel-$1"
   rpack "$src" "$WORK/rel-$1/recipes-0.4.0.tar.gz" "${3:-}"
 }
 package changed 'printf "echo changed\n" >> stack/07-updates.sh'
@@ -2244,10 +2246,11 @@ absent "a path that is a folder: no size error" "integer expression"
 RDL="$WORK/rel-extra" recipe ok "a file the manifest doesn't list is never read" "result ok" recipe-run 0.4.0 hetzner
 absent "the extra file never runs" "echo extra"
 # Placeholders: only the values, and only in the files a run uses.
-# place_release <name> <path> <text>: the good source with one file changed, as a release of its own.
+# place_release <name> <path> <text>: the good source (or $WORK/rsrc-$FROM) with one file changed, as a
+# release of its own.
 place_release() {
   mkdir -p "$WORK/rsrc-$1"
-  cp -R "$WORK/rsrc/." "$WORK/rsrc-$1"
+  cp -R "$WORK/rsrc${FROM:+-$FROM}/." "$WORK/rsrc-$1"
   RSRC="$WORK/rsrc-$1" rfile "$2" "$3"
   RSRC="$WORK/rsrc-$1" release "$1"
 }
@@ -2430,6 +2433,247 @@ keep: " recipe-run 0.4.0 hetzner
 kept_dir keptos2 0.4.0 'hetzner ubuntu-24.04'
 RSTATE="$WORK/recipes-keptos2" recipe ok "the same release replaces a set kept for another OS" "write: $WORK/recipes-keptos2/kept/list (644)" recipe-run 0.4.0 hetzner
 check "server-report never keeps" test "$(grep -c 'recipes_keep "' "$HELPER")" -eq 1
+
+echo "== first-boot: root itself, once"
+# The release as the first boot needs it: the five values only, in every step and in first-boot's start.
+mkdir -p "$WORK/rsrc-fb"
+cp -R "$WORK/rsrc/." "$WORK/rsrc-fb"
+fbfile() { RSRC="$WORK/rsrc-fb" rfile "$@"; }
+fbfile first-boot/start.sh 'echo first-boot-start {user}\n'
+fbfile first-boot/00-lock-root.sh 'echo lock-root\n'
+fbfile ubuntu-26.04/01-packages.sh 'echo packages {php}\n'
+RSRC="$WORK/rsrc-fb" release fb
+# fb <ok|refuse|fails|lacks> <name> <expected> <args...>: as root itself (no SUDO_USER, user id 0), with
+# the first-boot release.
+fb() { local kind=$1; shift; AS=${AS-} RUID=${RUID-0} RDL=${RDL:-$WORK/rel-fb} recipe "$kind" "$@"; }
+FB_GATE="first-boot runs as root itself, never through sudo"
+fb ok "root itself" "first-boot 0.4.0 hetzner ubuntu-26.04" first-boot 0.4.0 hetzner
+fb ok "logged as root" "log: eeploi-helper: root: first-boot 0.4.0 hetzner" first-boot 0.4.0 hetzner
+AS=eeploi fb refuse "through sudo, as the deploy user" "$FB_GATE" first-boot 0.4.0 hetzner
+nothing_ran "through sudo, as the deploy user"
+absent "through sudo: nothing is downloaded" "download: "
+AS=root fb refuse "through sudo, as root" "$FB_GATE" first-boot 0.4.0 hetzner
+AS=ploi fb refuse "through sudo, as another user" "$FB_GATE" first-boot 0.4.0 hetzner
+RUID=1000 fb refuse "not root" "$FB_GATE" first-boot 0.4.0 hetzner
+RUID='' fb refuse "the real user id, which is not root here" "$FB_GATE" first-boot 0.4.0 hetzner
+if [ "$(id -u)" != 0 ]; then
+  DRYRUN='' fb refuse "EEPLOI_HELPER_UID ignored without dry run" "$FB_GATE" first-boot 0.4.0 hetzner
+else
+  echo "note: the tests run as root here, skipped the user id override test"
+fi
+# Every other subcommand keeps the deploy user's one way in.
+fb refuse "root itself: no other subcommand" "$GATE" version
+fb refuse "root itself: no recipe-run" "$GATE" recipe-run 0.4.0 hetzner
+fb refuse "root itself: no server-reboot" "$GATE" server-reboot
+fb refuse "root itself: no subcommand" "$GATE"
+fb refuse "no arguments" "usage: first-boot <version> <provider>" first-boot
+fb refuse "extra argument" "usage: first-boot <version> <provider>" first-boot 0.4.0 hetzner x
+fb refuse "an invalid version" "invalid version: 0.4" first-boot 0.4 hetzner
+fb refuse "an invalid provider" "invalid provider: Hetzner" first-boot 0.4.0 Hetzner
+RDL="$WORK/rel-do2" fb refuse "PROVIDER differs" "PROVIDER is hetzner in $WORK/etc-recipes-good/recipes.conf but do-2 was asked for, first-boot refused" first-boot 0.4.0 do-2
+ETC_DIR="$WORK/etc-sites" fb refuse "no recipes.conf" "recipes.conf: this server was not built from a recipe that writes it, first-boot refused" first-boot 0.4.0 hetzner
+BIN="$WORK/recipes-placeholder-helper" fb refuse "placeholder recipes key" "no recipes key in this build (RECIPES_PUBKEY is the placeholder), first-boot refused" first-boot 0.4.0 hetzner
+RDL="$WORK/rel-otherkey" fb refuse "a bad signature" "signature check failed: $M, nothing ran" first-boot 0.4.0 hetzner
+nothing_ran "first-boot: a bad signature"
+FROM=fb package fbchanged 'printf "echo changed\n" >> ubuntu-26.04/01-packages.sh'
+RDL="$WORK/rel-fbchanged" fb refuse "a changed file" "changed file: ubuntu-26.04/01-packages.sh" first-boot 0.4.0 hetzner
+nothing_ran "first-boot: a changed file"
+RDL="$WORK/rel-min-high" fb refuse "min-helper higher than this helper" "needs eeploi-helper $NEXT_MINOR or newer" first-boot 0.4.0 hetzner
+# Once per server: after a good run here, never again; checked under the lock.
+FB_DONE="a recipes state is already here"
+RSTATE="$WORK/recipes-same" fb refuse "a state is there" "lock: $WORK/recipes-same/.lock
+eeploi-helper: $FB_DONE ($WORK/recipes-same/state): first-boot refused" first-boot 0.4.0 hetzner
+nothing_ran "a state is there"
+absent "a state is there: nothing is downloaded" "download: "
+RSTATE="$WORK/recipes-link" fb refuse "the state is a link" "$FB_DONE" first-boot 0.4.0 hetzner
+RSTATE="$WORK/recipes-writable" fb refuse "a state it can't trust" "$FB_DONE" first-boot 0.4.0 hetzner
+mkdir -p "$WORK/recipes-dangling"
+chmod 755 "$WORK/recipes-dangling"
+ln -s "$WORK/nowhere" "$WORK/recipes-dangling/state"
+RSTATE="$WORK/recipes-dangling" fb refuse "the state is a link to nothing" "$FB_DONE" first-boot 0.4.0 hetzner
+RSTATE="$WORK/recipes-keptsame" fb ok "a kept set without a state" "result ok" first-boot 0.4.0 hetzner
+RRES="$WORK/results-locked" fb refuse "another run holds the lock" "another recipe-run is running" first-boot 0.4.0 hetzner
+nothing_ran "first-boot: another run holds the lock"
+
+echo "== first-boot: the release"
+FROM=fb remanifest fbnostart sed '/ first-boot\/start.sh$/d'
+FROM=fb remanifest fbstartstep sed 's#^file \([0-9a-f]*\) first-boot/start.sh$#step \1 always 0.1.0 0.1.0 - first-boot/start.sh#'
+RDL="$WORK/rel-fbnostart" fb refuse "no first-boot/start.sh" "no first-boot/start.sh in the manifest" first-boot 0.4.0 hetzner
+nothing_ran "no first-boot/start.sh"
+RDL="$WORK/rel-fbstartstep" fb refuse "first-boot/start.sh as a step" "no first-boot/start.sh in the manifest" first-boot 0.4.0 hetzner
+RDL="$WORK/rel-fbnostart" ERR_TO=/dev/null recipe ok "recipe-run needs no first-boot/start.sh" "result ok" recipe-run 0.4.0 hetzner
+# Placeholders: the five values only, now also in first-boot and window steps and first-boot's start.
+RDL="$WORK/rel-good" fb refuse "a placeholder in a first-boot step" "a placeholder first-boot can't fill in: {report_url} in first-boot/00-lock-root.sh" first-boot 0.4.0 hetzner
+nothing_ran "a placeholder in a first-boot step"
+FROM=fb place_release fbwindow ubuntu-26.04/01-packages.sh 'apt-get install {database}\n'
+RDL="$WORK/rel-fbwindow" fb refuse "a placeholder in a window step" "a placeholder first-boot can't fill in: {database} in ubuntu-26.04/01-packages.sh" first-boot 0.4.0 hetzner
+FROM=fb place_release fbstart first-boot/start.sh 'curl {report_url}\n'
+RDL="$WORK/rel-fbstart" fb refuse "a placeholder in first-boot/start.sh" "a placeholder first-boot can't fill in: {report_url} in first-boot/start.sh" first-boot 0.4.0 hetzner
+# shellcheck disable=SC2016 # bash's own braces
+FROM=fb place_release fbbraces first-boot/00-lock-root.sh 'for user in a; do echo "${user}"; done\n'
+RDL="$WORK/rel-fbbraces" fb refuse "a value in bash's braces in a first-boot step" "a value in bash's own braces, which first-boot can't fill in safely: first-boot/00-lock-root.sh" first-boot 0.4.0 hetzner
+# recipe-run still never reads first-boot and window steps, or first-boot's start.
+for name in fbwindow fbstart fbbraces; do
+  RDL="$WORK/rel-$name" ERR_TO=/dev/null recipe ok "recipe-run doesn't check what it never runs ($name)" "result ok" recipe-run 0.4.0 hetzner
+done
+RDL="$WORK/rel-fb" recipe lacks "recipe-run never runs first-boot's start" "first-boot-start" recipe-run 0.4.0 hetzner
+
+echo "== first-boot: the run"
+ERR_TO=/dev/null fb ok "every step, whatever its marker, in manifest order, then every check" "first-boot 0.4.0 hetzner ubuntu-26.04
+step ran first-boot/00-lock-root.sh
+step ran stack/00-apt-retries.sh
+step ran ubuntu-26.04/01-packages.sh
+step ran stack/07-updates.sh
+step ran stack/09-logs.sh
+check ok first-boot/00-lock-root.check.sh
+check ok stack/00-apt-retries.check.sh
+check ok stack/07-updates.check.sh
+check ok stack/09-logs.check.sh" first-boot 0.4.0 hetzner
+fb ok "a step after start.sh, the values and first-boot's start" "run: ubuntu-26.04/01-packages.sh
+  #!/usr/bin/env bash
+  # eeploi provisioning for recipe-run. Run once as root on a fresh Ubuntu 26.04.
+  set -euo pipefail
+$B
+  DEPLOY_USER=eeploi
+  SSH_PORT=22
+  PHP=8.4
+  . /etc/os-release; [ \"${D}VERSION_ID\" = \"26.04\" ]
+$B
+  echo first-boot-start eeploi
+$B
+  set -euo pipefail
+  echo packages 8.4" first-boot 0.4.0 hetzner
+fb ok "an always step after first-boot's start too" "  echo first-boot-start eeploi
+$B
+  set -euo pipefail
+  echo logs ${D}DEPLOY_USER" first-boot 0.4.0 hetzner
+fb ok "a check as recipe-run runs it" "run: stack/07-updates.check.sh
+  #!/usr/bin/env bash
+  DEPLOY_USER=eeploi" first-boot 0.4.0 hetzner
+fb lacks "first-boot's start never runs on its own" "run: first-boot/start.sh" first-boot 0.4.0 hetzner
+fb lacks "never the fingerprint" "run: stack/fingerprint.sh" first-boot 0.4.0 hetzner
+fb ok "an audit line per step" "log: eeploi-helper: root: first-boot 0.4.0: step ran ubuntu-26.04/01-packages.sh" first-boot 0.4.0 hetzner
+fb ok "an audit line per run" "log: eeploi-helper: root: first-boot 0.4.0: result ok" first-boot 0.4.0 hetzner
+SHA_LOCK=$(rsha "$WORK/rsrc-fb/first-boot/00-lock-root.sh")
+SHA_PKG=$(rsha "$WORK/rsrc-fb/ubuntu-26.04/01-packages.sh")
+NOW_AT=2026-12-06T10:00:00Z fb ok "the state has the always steps only" "  first 2026-12-06T10:00:00Z
+  ran 2026-12-06T10:00:00Z
+  release 0.4.0
+  step $SHA_APT stack/00-apt-retries.sh
+  step $SHA_UPD stack/07-updates.sh
+  step $SHA_LOGS stack/09-logs.sh
+write: $WORK/recipes-none/state (644)" first-boot 0.4.0 hetzner
+absent "no first-boot step in the state" "step $SHA_LOCK"
+absent "no window step in the state" "step $SHA_PKG"
+fb ok "then the kept set" "keep: $WORK/recipes-none/kept/stack/values.sh
+keep: $WORK/recipes-none/kept/first-boot/00-lock-root.check.sh
+keep: $WORK/recipes-none/kept/stack/00-apt-retries.check.sh
+keep: $WORK/recipes-none/kept/stack/07-updates.check.sh
+keep: $WORK/recipes-none/kept/stack/09-logs.check.sh
+write: $WORK/recipes-none/kept/list (644)
+result ok" first-boot 0.4.0 hetzner
+fb lacks "first-boot's start is not kept" "kept/first-boot/start.sh" first-boot 0.4.0 hetzner
+# The state it writes is one recipe-run reads back: the same release finds every step the same.
+state_dir fbdone "first 2026-12-06T10:00:00Z\nran 2026-12-06T10:00:00Z\nrelease 0.4.0\nstep $SHA_APT stack/00-apt-retries.sh\nstep $SHA_UPD stack/07-updates.sh\nstep $SHA_LOGS stack/09-logs.sh\n"
+RSTATE="$WORK/recipes-fbdone" RDL="$WORK/rel-fb" ERR_TO=/dev/null recipe ok "then recipe-run finds every step the same" "step same stack/00-apt-retries.sh
+step same stack/07-updates.sh
+step same stack/09-logs.sh" recipe-run 0.4.0 hetzner
+RSTATE="$WORK/recipes-fbdone" fb refuse "and first-boot never runs again" "$FB_DONE" first-boot 0.4.0 hetzner
+printf 'fail ubuntu-26.04/01-packages.sh\n' > "$WORK/results-fbstep"
+RRES="$WORK/results-fbstep" ERR_TO=/dev/null fb fails "a failed step skips the rest" "step ran stack/00-apt-retries.sh
+step failed ubuntu-26.04/01-packages.sh
+step skipped stack/07-updates.sh
+step skipped stack/09-logs.sh
+check ok first-boot/00-lock-root.check.sh" first-boot 0.4.0 hetzner
+has "a failed step: result failed" "result failed"
+RRES="$WORK/results-fbstep" fb fails "a failed step: the next one never runs" "step skipped stack/07-updates.sh" first-boot 0.4.0 hetzner
+absent "a failed step: no step after it" "run: stack/07-updates.sh"$'\n'
+absent "a failed step: no state" "write: "
+absent "a failed step: nothing kept" "keep: "
+has "a failed step: skipped, in the system log" "log: eeploi-helper: root: first-boot 0.4.0: step skipped stack/09-logs.sh"
+RRES="$WORK/results-check" ERR_TO=/dev/null fb fails "a failed check" "check failed stack/07-updates.check.sh
+check ok stack/09-logs.check.sh" first-boot 0.4.0 hetzner
+RRES="$WORK/results-check" fb fails "a failed check keeps the state" "write: $WORK/recipes-none/state (644)" first-boot 0.4.0 hetzner
+has "a failed check: result failed" "result failed"
+fb lacks "never reads first-boot.conf" "first-boot.conf" first-boot 0.4.0 hetzner
+
+echo "== first-boot: the output contract"
+# The recipes' first-boot failure report reads these lines and exit codes. A change here breaks it:
+# change it only together with the recipes.
+# fb_lines: the result lines of the last call's stdout, in order; each must be one of the contract's.
+fb_lines() {
+  local line re='^(first-boot [0-9.]+ [a-z0-9-]+ [a-z0-9.-]+|step (ran|same|failed|skipped) [^ ]+|check (ok|failed) [^ ]+|result (ok|failed))$'
+  LINES='' BAD=''
+  while IFS= read -r line; do
+    case "$line" in 'first-boot '*|'step '*|'check '*|'result '*) ;; *) continue ;; esac
+    if [[ $line =~ $re ]]; then LINES="$LINES$line"$'\n'; else BAD="$BAD$line"$'\n'; fi
+  done <<< "$OUT"
+}
+# contract <name> <exit> <lines> <args...>: first-boot exits with that code, and its stdout has exactly
+# those result lines (none for a refusal), each in the contract's form.
+contract() {
+  local name=$1 code=$2 lines=$3
+  shift 3
+  ERR_TO=/dev/null fb call "$@"
+  fb_lines
+  if [ "$CODE" -eq "$code" ] && [ -z "$BAD" ] && [ "$LINES" = "${lines:+$lines$'\n'}" ]; then pass; else failure "contract: $name" "exit $CODE, expected $code and exactly:
+$lines
+got:
+$LINES${BAD:+not in the contract:
+$BAD}"; fi
+}
+contract "a good run: exit 0" 0 "first-boot 0.4.0 hetzner ubuntu-26.04
+step ran first-boot/00-lock-root.sh
+step ran stack/00-apt-retries.sh
+step ran ubuntu-26.04/01-packages.sh
+step ran stack/07-updates.sh
+step ran stack/09-logs.sh
+check ok first-boot/00-lock-root.check.sh
+check ok stack/00-apt-retries.check.sh
+check ok stack/07-updates.check.sh
+check ok stack/09-logs.check.sh
+result ok" first-boot 0.4.0 hetzner
+RRES="$WORK/results-fbstep" contract "a failed step: the rest skipped, every check, exit 1" 1 "first-boot 0.4.0 hetzner ubuntu-26.04
+step ran first-boot/00-lock-root.sh
+step ran stack/00-apt-retries.sh
+step failed ubuntu-26.04/01-packages.sh
+step skipped stack/07-updates.sh
+step skipped stack/09-logs.sh
+check ok first-boot/00-lock-root.check.sh
+check ok stack/00-apt-retries.check.sh
+check ok stack/07-updates.check.sh
+check ok stack/09-logs.check.sh
+result failed" first-boot 0.4.0 hetzner
+RRES="$WORK/results-check" contract "a failed check: exit 1" 1 "first-boot 0.4.0 hetzner ubuntu-26.04
+step ran first-boot/00-lock-root.sh
+step ran stack/00-apt-retries.sh
+step ran ubuntu-26.04/01-packages.sh
+step ran stack/07-updates.sh
+step ran stack/09-logs.sh
+check ok first-boot/00-lock-root.check.sh
+check ok stack/00-apt-retries.check.sh
+check failed stack/07-updates.check.sh
+check ok stack/09-logs.check.sh
+result failed" first-boot 0.4.0 hetzner
+AS=eeploi contract "refused through sudo: exit 64, no result line" 64 "" first-boot 0.4.0 hetzner
+RSTATE="$WORK/recipes-fbdone" contract "refused after a good run: exit 64, no result line" 64 "" first-boot 0.4.0 hetzner
+RDL="$WORK/rel-otherkey" contract "refused on a bad signature: exit 64, no result line" 64 "" first-boot 0.4.0 hetzner
+# Every step runs as one script: start.sh, the values, first-boot's start, set -euo pipefail, the step.
+fb call first-boot 0.4.0 hetzner
+order=$(awk '
+  /^run: / { step = ($2 ~ /\.check\.sh$/) ? "" : $2; n = 0; next }
+  step == "" { next }
+  /^  # eeploi provisioning/ && n == 0 { n = 1; next }
+  /^  DEPLOY_USER=eeploi$/ && n == 1 { n = 2; next }
+  /^  echo first-boot-start eeploi$/ && n == 2 { n = 3; next }
+  /^  set -euo pipefail$/ && n == 3 { print step; step = ""; next }
+' <<< "$OUT")
+if [ "$order" = "first-boot/00-lock-root.sh
+stack/00-apt-retries.sh
+ubuntu-26.04/01-packages.sh
+stack/07-updates.sh
+stack/09-logs.sh" ]; then pass; else failure "contract: every step after the start files, in order" "$order
+$OUT"; fi
 
 echo "== server-report"
 # A server eeploi built: recipes.conf, a state and a kept set, and what the system shows (REP). The kept

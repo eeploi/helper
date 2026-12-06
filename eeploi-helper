@@ -1,6 +1,7 @@
 #!/bin/bash
 # eeploi-helper: the only command the deploy user may run as root (/etc/sudoers.d/eeploi).
-# Every argument is checked, every action is fixed. Content comes on stdin.
+# Every argument is checked, every action is fixed. Content comes on stdin. At a new server's first
+# boot, root itself runs first-boot, once.
 # Source, releases and signatures: https://github.com/eeploi/helper
 set -euo pipefail
 # D-3: the umask, PATH, HOME, TMPDIR and the locale are the helper's, never the caller's.
@@ -8,7 +9,7 @@ umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export TMPDIR=/tmp HOME=/root LC_ALL=C
 
-VERSION='1.5.0'
+VERSION='1.6.0'
 
 # The minisign public key releases are signed with (minisign.pub, key id A2C97024AB6219A8).
 PUBKEY='RWSoGWKrJHDJoknVaEcX3dz5ew9zWZPqae2Qn2d3M+SGxNBT99NZGiLA'
@@ -26,7 +27,8 @@ FETCH=(curl -q --fail --silent --show-error --location --proto '=https' --proto-
 SEMVER_RE='^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$'
 INSTALL_PATH=/usr/local/sbin/eeploi-helper
 
-# D-12: the dry run and its overrides come from the environment, which sudo resets.
+# D-12: the dry run and its overrides come from the environment, which sudo resets (first-boot's
+# is root's own, D-47).
 DRY="${EEPLOI_HELPER_DRY_RUN:-}"
 CALLER="${SUDO_USER:-}"
 
@@ -45,7 +47,8 @@ CALLER="${SUDO_USER:-}"
 # in its state, EEPLOI_HELPER_REPORT for what server-report and server-usage read from the system (a
 # folder with the files kernel, uptime, failed, ss, df and meminfo, the output of uname -r, /proc/uptime,
 # systemctl --failed, ss, df and /proc/meminfo),
-# EEPLOI_HELPER_REBOOT_STATE for the file with the time of the last reboot server-reboot started.
+# EEPLOI_HELPER_REBOOT_STATE for the file with the time of the last reboot server-reboot started,
+# EEPLOI_HELPER_UID for the user id first-boot checks (the tests never run as root).
 ETC=/etc/eeploi
 NGINX_CONF=/etc/nginx/nginx.conf
 NGINX_LOGS=/var/log/nginx
@@ -60,6 +63,7 @@ RECIPES_RESULTS=
 MINISIGN=minisign
 NOW=
 REPORT_STAND_IN=
+RUN_UID=$EUID
 # D-13: every signature check: -H accepts only a prehashed (ED) signature, a legacy (Ed) one is refused.
 VERIFY=(-V -H -q)
 if [ -n "$DRY" ]; then
@@ -77,6 +81,7 @@ if [ -n "$DRY" ]; then
   DB_STATE="${EEPLOI_HELPER_DB_STATE:-}"
   SYSTEM="${EEPLOI_HELPER_SYSTEM:-}"
   VHOST_STAND_IN="${EEPLOI_HELPER_VHOST:-}"
+  RUN_UID="${EEPLOI_HELPER_UID:-$RUN_UID}"
 fi
 
 # A refusal exits 64. recipe-run sets FAIL_EXIT to 1 once its steps start: then something ran.
@@ -571,6 +576,10 @@ dry_result() { [ -n "$RECIPES_RESULTS" ] && grep -qxF -- "$1" "$RECIPES_RESULTS"
 # then under set -euo pipefail.
 RECIPE_START=stack/start.sh
 RECIPE_VALUES=stack/values.sh
+# first-boot runs every step after this one too, and a release must have it then.
+RECIPE_FIRST_START='first-boot/start.sh'
+# R_STARTS: the files every step runs after, in order.
+R_STARTS=("$RECIPE_START" "$RECIPE_VALUES")
 
 # A path in a recipes release: relative, no empty part, no part that starts with . (so no . or ..) or -.
 # D-21: the recipes repo checks its paths by this same rule.
@@ -584,7 +593,7 @@ recipes_conf() {
   local file="$ETC/recipes.conf" line key value re='^(DEPLOY_USER|SSH_PORT|PHP|PROVIDER)=(.*)$'
   R_USER='' R_PORT='' R_PHP='' R_PROVIDER=''
   # D-22: a server without this file is refused.
-  [ -e "$file" ] || [ -L "$file" ] || fail "no $file: this server was not built from a recipe that writes it, recipe-run refused"
+  [ -e "$file" ] || [ -L "$file" ] || fail "no $file: this server was not built from a recipe that writes it, $command refused"
   trusted "$file" || fail "untrusted values file: $file (must be a root-owned file, not writable by others)"
   # D-20: the values come from this file on the server, never from the caller. D-5: parsed, never sourced.
   while IFS= read -r line || [ -n "$line" ]; do
@@ -615,7 +624,7 @@ recipes_conf() {
   for key in DEPLOY_USER:$R_USER SSH_PORT:$R_PORT PHP:$R_PHP PROVIDER:$R_PROVIDER; do
     [ -n "${key#*:}" ] || fail "no ${key%%:*} in $file"
   done
-  [ "$R_USER" = "$DEPLOY_USER" ] || fail "DEPLOY_USER is $R_USER in $file but $DEPLOY_USER for the helper, recipe-run refused"
+  [ "$R_USER" = "$DEPLOY_USER" ] || fail "DEPLOY_USER is $R_USER in $file but $DEPLOY_USER for the helper, $command refused"
 }
 
 # os_target: R_OS, this server's OS as a recipes target such as ubuntu-26.04, and R_VERSION (26.04),
@@ -771,10 +780,13 @@ recipes_manifest() {
   [ "$target" = "$3 $R_OS" ] || fail "the manifest is for $target, not $3 $R_OS"
   [[ $min =~ $SEMVER_RE ]] || fail "invalid min-helper in the manifest: $min"
   ! version_lt "$VERSION" "$min" || fail "recipes $2 needs eeploi-helper $min or newer, this is $VERSION"
-  for p in "$RECIPE_START" "$RECIPE_VALUES"; do
+  for p in "${R_STARTS[@]}"; do
     if ! recipes_index "$p" || [ "${R_KIND[R_I]}" != file ]; then fail "no $p in the manifest"; fi
   done
 }
+
+# recipes_steps <i>: entry i is a step this run may run: an always step, or for first-boot any step.
+recipes_steps() { [[ ${R_KIND[$1]} == always ]] || { [ "$command" = first-boot ] && [[ ${R_KIND[$1]} != file ]]; }; }
 
 # recipes_index <path>: R_I is that path's entry in the manifest; false when it has none.
 recipes_index() {
@@ -787,10 +799,15 @@ recipes_index() {
 # recipes_is_check <i>: entry i is a check, a file <step>.check.sh.
 recipes_is_check() { [[ ${R_KIND[$1]} == file && ${R_PATH[$1]} == *.check.sh ]]; }
 
-# recipes_runs <i>: entry i is a file a run uses: an always step, start.sh, values.sh or a check.
+# recipes_runs <i>: entry i is a file a run uses: a step it may run, a file the steps run after or a check.
 recipes_runs() {
-  [[ ${R_KIND[$1]} == always ]] || recipes_is_check "$1" \
-    || { [[ ${R_KIND[$1]} == file ]] && [[ ${R_PATH[$1]} == "$RECIPE_START" || ${R_PATH[$1]} == "$RECIPE_VALUES" ]]; }
+  local p
+  if recipes_steps "$1" || recipes_is_check "$1"; then return 0; fi
+  [[ ${R_KIND[$1]} == file ]] || return 1
+  for p in "${R_STARTS[@]}"; do
+    [ "${R_PATH[$1]}" != "$p" ] || return 0
+  done
+  return 1
 }
 
 # recipes_unpack <package>: the package unzipped once (8 MB at most), only plain files and folders in
@@ -823,9 +840,9 @@ recipes_unpack() {
     [ -z "$unread" ] || fail "cannot read $p from the package"
     [ "$(sha256sum < "$f" | cut -d' ' -f1)" = "${R_SHA[i]}" ] || fail "changed file: $p (its SHA-256 is not the manifest's)"
     recipes_runs "$i" || continue
-    ! grep -qE "$value_in_bash_re" "$f" || fail "a value in bash's own braces, which recipe-run can't fill in safely: $p"
+    ! grep -qE "$value_in_bash_re" "$f" || fail "a value in bash's own braces, which $command can't fill in safely: $p"
     while IFS= read -r found; do
-      [ -z "$found" ] || [[ $found =~ $values_re ]] || fail "a placeholder recipe-run can't fill in: $found in $p"
+      [ -z "$found" ] || [[ $found =~ $values_re ]] || fail "a placeholder $command can't fill in: $found in $p"
     done <<< "$(sed -E "s/$bash_re//g" "$f" | grep -oE '\{[a-z_]+\}' || true)"
   done
 }
@@ -1839,8 +1856,15 @@ db_create_sql() {
   [ -z "$DB_TCP_GRANT" ] || echo "GRANT ALL PRIVILEGES ON \`$esc\`.* TO '$3'@'127.0.0.1';"
 }
 
-# D-2: only the deploy user, through sudo.
-[ "$CALLER" = "$DEPLOY_USER" ] || fail "run through sudo as the deploy user $DEPLOY_USER"
+if [ "${1:-}" = first-boot ]; then
+  # D-47: first-boot alone is for root itself, at the first boot, never through sudo (sudo sets
+  # SUDO_USER, and under the rule's env_reset (D-12) a caller can't clear it).
+  [ -z "$CALLER" ] && [ "$RUN_UID" = 0 ] || fail "first-boot runs as root itself, never through sudo"
+  CALLER=root
+else
+  # D-2: only the deploy user, through sudo.
+  [ "$CALLER" = "$DEPLOY_USER" ] || fail "run through sudo as the deploy user $DEPLOY_USER"
+fi
 [ $# -ge 1 ] || fail "usage: eeploi-helper <subcommand> [arguments]"
 
 command=$1
@@ -2535,20 +2559,26 @@ case "$command" in
     echo "eeploi-helper $VERSION -> $1"
     exit 0 ;;
 
-  recipe-run)
-    [ $# -eq 2 ] || fail "usage: recipe-run <version> <provider>"
+  recipe-run|first-boot)
+    [ $# -eq 2 ] || fail "usage: $command <version> <provider>"
     [[ $1 =~ $SEMVER_RE ]] || fail "invalid version: $1"
     # D-21: the recipes repo checks its provider names by this same rule.
     [[ $2 =~ ^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$ ]] || fail "invalid provider: $2"
     release_key "$RECIPES_PUBKEY" recipes RECIPES_PUBKEY
     recipes_conf
     # D-46: the provider asked for must be the one recipes.conf names.
-    [ "$R_PROVIDER" = "$2" ] || fail "PROVIDER is $R_PROVIDER in $ETC/recipes.conf but $2 was asked for, recipe-run refused"
+    [ "$R_PROVIDER" = "$2" ] || fail "PROVIDER is $R_PROVIDER in $ETC/recipes.conf but $2 was asked for, $command refused"
     os_target
     tools=("$MINISIGN" tar gzip sha256sum)
     [ -n "$DRY" ] || tools+=(curl flock)
     for tool in "${tools[@]}"; do command -v "$tool" > /dev/null || fail "$tool not found"; done
     recipes_lock
+    if [ "$command" = first-boot ]; then
+      # D-47: one first boot per server: never after a good run here, checked under the lock.
+      [ ! -e "$RECIPES_STATE/state" ] && [ ! -L "$RECIPES_STATE/state" ] \
+        || fail "a recipes state is already here ($RECIPES_STATE/state): first-boot refused"
+      R_STARTS+=("$RECIPE_FIRST_START")
+    fi
     recipes_state
     # A release older than the last good one here is refused; the same one may run again.
     # D-19: never an older release.
@@ -2567,16 +2597,17 @@ case "$command" in
     recipes_manifest "$R_WORK/$manifest" "$1" "$2"
     recipes_fetch "$package" 4194304
     recipes_unpack "$R_WORK/$package"
-    echo "recipe-run $1 $2 $R_OS"
+    echo "$command $1 $2 $R_OS"
     # The always steps, in order: one that is new or changed here runs, and so does one whose check
-    # fails now. After a failed step the rest don't run.
+    # fails now. first-boot runs every step, whatever its marker (there is no state, so none is the
+    # same). After a failed step the rest don't run.
     failed=0 kept='' FAIL_EXIT=1
     for ((i = 0; i < R_N; i++)); do
-      [ "${R_KIND[i]}" = always ] || continue
+      recipes_steps "$i" || continue
       p=${R_PATH[i]} sha=${R_SHA[i]}
       if [ $failed -eq 1 ]; then
         echo "step skipped $p"
-        audit "$CALLER: recipe-run $1: step skipped $p"
+        audit "$CALLER: $command $1: step skipped $p"
         continue
       fi
       state='ran'
@@ -2588,7 +2619,7 @@ case "$command" in
       if [ "$state" = ran ]; then
         # Under set -e whatever start.sh sets, as a check is.
         {
-          recipes_render "$RECIPE_START" "$RECIPE_VALUES"
+          recipes_render "${R_STARTS[@]}"
           echo
           echo 'set -euo pipefail'
           recipes_render "$p"
@@ -2596,8 +2627,9 @@ case "$command" in
         recipes_exec "$p" "$R_WORK/step.sh" || { state='failed'; failed=1; }
       fi
       echo "step $state $p"
-      audit "$CALLER: recipe-run $1: step $state $p"
-      kept="$kept$sha $p"$'\n'
+      audit "$CALLER: $command $1: step $state $p"
+      # The state has the always steps only: recipe-run compares those.
+      [ "${R_KIND[i]}" != always ] || kept="$kept$sha $p"$'\n'
     done
     # Then every check, read-only, each on its own.
     checks=0
@@ -2619,7 +2651,7 @@ case "$command" in
     fi
     if [ $failed -eq 0 ] && [ $checks -eq 0 ]; then result=ok; else result=failed; fi
     echo "result $result"
-    audit "$CALLER: recipe-run $1: result $result"
+    audit "$CALLER: $command $1: result $result"
     [ "$result" = ok ] || exit 1 ;;
 
   server-report)

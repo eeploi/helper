@@ -18,6 +18,8 @@ eeploi ALL=(root) NOPASSWD: /usr/local/sbin/eeploi-helper
 
 The helper has a fixed list of subcommands. Each one checks its arguments and does one fixed thing. Anything else is refused. You can read every line that runs as root right here.
 
+One subcommand is not for that user: `first-boot`, which root runs itself, once, at a new server's first boot. Through sudo it is refused.
+
 ## Subcommands
 
 Run as `sudo eeploi-helper <subcommand> [arguments]`. Only a certificate, a worker command, cron lines, a database password and the script for `run-as` come on stdin, and each is checked. Files a root service reads (vhosts, PHP-FPM pools, Supervisor configs, cron files, Redis units and configs) are built by the helper from checked arguments, never taken from the caller. Logs those services open as root go to `/var/log`, never to a folder the caller can write.
@@ -65,6 +67,7 @@ Every site runs as its own Linux user, a site user, with its home in `/srv/eeplo
 | `firewall-close-22` | Closes port 22 in UFW. Only on a server eeploi created (see below) |
 | `self-update <version>` | Installs a signed release (see below). Only a newer one |
 | `recipe-run <version> <provider>` | Runs the `always` steps of a signed [eeploi recipes](https://github.com/eeploi/recipes) release that are new or changed on this server, then every check. See [Recipes](#recipes). Deploy user only |
+| `first-boot <version> <provider>` | Builds a new server at its first boot from a signed recipes release: every step, whatever its marker, then every check. Root itself only, never through sudo, and only before a good run here. See [First boot](#first-boot) |
 | `server-report` | Shows what eeploi did, whether every kept check passes, and how the server is set up now, as JSON. Reads only. See [Server report](#server-report) |
 | `server-usage` | Shows how full the server is: each disk, memory and swap, in bytes, as JSON. Reads only, answers within a second. See [Server usage](#server-usage) |
 | `server-reboot` | Reboots the server about 5 seconds after it answers, never in the middle of a `recipe-run`. See [Reboot](#reboot). Deploy user only |
@@ -238,6 +241,28 @@ result failed
 
 Exit `0`: every step and check went well. `1`: a step or check failed, or the run stopped after its steps started (then there may be no `result` line). `64`: refused, nothing ran. A server built before the recipes wrote `recipes.conf`, or one eeploi took over, has no such file and is refused.
 
+## First boot
+
+A new server is built at its first boot from a signed recipes release. Its user data runs, as root:
+
+```bash
+eeploi-helper first-boot 0.13.0 hetzner
+```
+
+1. Refuses a call through sudo, from any user, and a caller that is not root (exit `64`). Every other subcommand stays for the deploy user only.
+2. Refuses a server where a good run already happened: once `/var/lib/eeploi/recipes/state` is there (also a link), checked under `recipe-run`'s lock, `first-boot` never runs again. Then only `recipe-run` updates the server.
+3. Checks, downloads and verifies as `recipe-run` does (steps 1 to 5 of [Recipes](#recipes)), and refuses what it refuses. The manifest must also list `first-boot/start.sh` as a file.
+4. Runs every step in manifest order, whatever its marker (`first-boot`, `always` or `window`), each as `stack/start.sh`, `stack/values.sh`, `first-boot/start.sh` and the step under `set -euo pipefail`, with the same values filled in. The placeholder check covers every file it runs. A failed step stops the steps after it; the helper reports nothing itself.
+5. Then every check, the state and the kept set, as `recipe-run`. The state lists the `always` steps only, so a later `recipe-run` of the same release finds them unchanged.
+
+It reads none of the first boot's own values: the steps read them. The output, the system log and the exit codes are those of `recipe-run`, with `first-boot` in place of `recipe-run` and `root` as the caller. As with `recipe-run`, a failed step leaves no state, and a failed check alone leaves one; `first-boot` exits `1` either way, and eeploi builds such a server again.
+
+The recipes' first-boot failure report reads this output, so it is a contract, pinned by the tests' "first-boot: the output contract" cases:
+
+- On stdout, in order: `first-boot <version> <provider> <os>`, then a `step ran|same|failed|skipped <path>` line per step, a `check ok|failed <path>` line per check, and `result ok|failed`.
+- Each step runs as `stack/start.sh`, `stack/values.sh`, `first-boot/start.sh`, `set -euo pipefail` and the step, in that order. Every step runs, whatever its marker.
+- Exit `0` means `result ok`, and `1` means a step or check failed. `64` means it was refused before any step ran, with no result line.
+
 ## Server report
 
 ```bash
@@ -324,6 +349,8 @@ For `recipe-run`: `EEPLOI_HELPER_OS_RELEASE` points to a test `os-release`, `EEP
 
 For `server-report` and `server-usage`: `EEPLOI_HELPER_REPORT` points to a folder with what the system would show: `kernel` (`uname -r`), `uptime` (`/proc/uptime`), `failed` (`systemctl --failed`), `ss` (`ss -tlnpH`), `df` (`df`'s output) and `meminfo` (`/proc/meminfo`); a file that is not there reads as unknown. Unlike `recipe-run`'s, a dry run of `server-report` runs the kept checks and probes in the test state folder, so the tests see what the report makes of their output.
 
+For `first-boot`: as for `recipe-run`, and `EEPLOI_HELPER_UID` stands in for the user id it checks (the tests never run as root).
+
 For `server-reboot`: `EEPLOI_HELPER_REBOOT_STATE` points to a test file with the last reboot's time, and `EEPLOI_HELPER_NOW` sets the time now.
 
 ## Tests
@@ -339,7 +366,7 @@ Plain bash and `minisign`: the `recipe-run` cases sign test releases with a key 
 - **Fixed actions.** Each subcommand does one thing. There is no way to pass a command.
 - **Checked input.** Domains, paths, versions, sockets and configs are checked against strict patterns. Paths must stay inside the allowed home folders, also after resolving links.
 - **One user per site.** Each site runs as its own Linux user, listed in a root-owned registry. The helper acts as a site user only after the site user check, and root writes nothing inside a site's home. The one exception, `releases-own`, only hands the site's releases back to the site user.
-- **Called through sudo.** The helper refuses to run unless `SUDO_USER` is an allowed user.
+- **Called through sudo.** The helper refuses to run unless `SUDO_USER` is an allowed user. The one exception is `first-boot`, which runs only as root itself (user id 0, no `SUDO_USER`) and only before a good run here.
 - **Fixed environment.** The first line is `#!/bin/bash`, never a `bash` found on `PATH`. `PATH`, `TMPDIR`, `HOME` (`/root`), the locale (`LC_ALL=C`) and the umask are set by the helper, not taken from the caller. `curl` reads no curlrc.
 - **Signed releases.** Every release is signed with minisign. The helper only installs a release signed with the key built into it.
 - **Signed recipes.** `recipe-run` runs only steps from a recipes release signed with the recipes key built into the helper, each file checked against the signed manifest. The values come from a root-owned file on the server, never from the caller.
