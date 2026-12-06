@@ -6,8 +6,17 @@ A pull request adds its line under Unreleased. The pull request that raises `VER
 
 ## Unreleased
 
-- Breaking: `/etc/eeploi/recipes.conf` names the server's provider, `PROVIDER=<name>`, once, and is refused without it. `recipe-run` refuses another provider, and `server-report` runs the kept checks and probes only when they were kept for that provider and shows it under `values` as `PROVIDER`. An older helper refuses a `recipes.conf` with this line, so this version ships together with the recipes release that writes it. See README, Settings on the server.
-- Fixed: `recipe-run`'s check for links in the package no longer pipes into `grep -q`, so under `pipefail` a `cut` stopped early can't let a link through. shellcheck 0.12 (SC2337) is clean.
+## 1.5.0
+
+Reads the server's provider from `recipes.conf` and checks it.
+
+### Breaking
+
+- `/etc/eeploi/recipes.conf` names the server's provider, `PROVIDER=<name>`, once, and is refused without it. `recipe-run` refuses another provider, and `server-report` runs the kept checks and probes only when they were kept for that provider and shows it under `values` as `PROVIDER`. An older helper refuses a `recipes.conf` with this line, so this version ships together with the recipes release that writes it. See README, Settings on the server.
+
+### Fixed
+
+- `recipe-run`'s check for links in the package no longer pipes into `grep -q`, so under `pipefail` a `cut` stopped early can't let a link through. shellcheck 0.12 (SC2337) is clean.
 
 ## 1.4.0
 
