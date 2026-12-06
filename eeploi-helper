@@ -808,7 +808,8 @@ recipes_unpack() {
   gzip -dc < "$1" 2> /dev/null | head -c 8388609 > "$tar" || true
   [ "$(wc -c < "$tar")" -le 8388608 ] || fail "the package is too large unpacked"
   tar -tvf "$tar" > "$R_WORK/package.list" 2> /dev/null || fail "cannot read the package"
-  ! cut -c1 "$R_WORK/package.list" | grep -qv '^[-d]$' || fail "the package holds a link or another file that is not a plain file"
+  # No pipe into grep -q: under pipefail, cut killed by SIGPIPE when grep stops early would pass.
+  ! grep -qv '^[-d]$' < <(cut -c1 "$R_WORK/package.list") || fail "the package holds a link or another file that is not a plain file"
   R_FILES="$R_WORK/files"
   for ((i = 0; i < R_N; i++)); do
     p=${R_PATH[i]}

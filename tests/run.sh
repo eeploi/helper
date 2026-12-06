@@ -911,7 +911,7 @@ else
 fi
 # tty_call <args...>: run the helper with a terminal on stdin, through script (util-linux or BSD).
 tty_call() {
-  if script --version 2> /dev/null | grep -q util-linux; then
+  if grep -q util-linux < <(script --version 2> /dev/null); then
     OUT=$(timeout 10 script -qec "$(helper_cmd "$@")" /dev/null < /dev/null 2>&1)
   else
     OUT=$(timeout 10 script -q /dev/null env -i PATH="$PATH" "${HELPER_ENV[@]}" bash "$HELPER" "$@" < /dev/null 2>&1)
@@ -930,7 +930,7 @@ $OUT"; fi
 $OUT"; fi
   # tty_sh <shell line>: run it with a terminal on stdin, stdout and stderr; the line redirects some.
   tty_sh() {
-    if script --version 2> /dev/null | grep -q util-linux; then
+    if grep -q util-linux < <(script --version 2> /dev/null); then
       OUT=$(timeout 10 script -qec "$1" /dev/null < /dev/null 2>&1)
     else
       OUT=$(timeout 10 script -q /dev/null sh -c "$1" < /dev/null 2>&1)
@@ -3186,7 +3186,7 @@ REL_HEAD=$(rel_git -C "$REL/repo" rev-parse HEAD)
 # rel_script: bin/release in the copy, through script for a terminal (util-linux or BSD).
 rel_script() {
   local run=(env "${REL_ENV[@]}" PATH="$REL/stubs:$PATH" HELPER_KEY="$RKEY.sec" timeout 20 script)
-  if script --version 2> /dev/null | grep -q util-linux; then
+  if grep -q util-linux < <(script --version 2> /dev/null); then
     "${run[@]}" -qec "bash bin/release" /dev/null
   else
     "${run[@]}" -q /dev/null bash bin/release
