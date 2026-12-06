@@ -255,7 +255,7 @@ eeploi-helper first-boot 0.13.0 hetzner
 4. Runs every step in manifest order, whatever its marker (`first-boot`, `always` or `window`), each as `stack/start.sh`, `stack/values.sh`, `first-boot/start.sh` and the step under `set -euo pipefail`, with the same values filled in. The placeholder check covers every file it runs. A failed step stops the steps after it; the helper reports nothing itself.
 5. Then every check, the state and the kept set, as `recipe-run`. The state lists the `always` steps only, so a later `recipe-run` of the same release finds them unchanged.
 
-It reads none of the first boot's own values: the steps read them. The output, the system log and the exit codes are those of `recipe-run`, with `first-boot` in place of `recipe-run` and `root` as the caller. A first boot that fails leaves no state: such a server is built again.
+It reads none of the first boot's own values: the steps read them. The output, the system log and the exit codes are those of `recipe-run`, with `first-boot` in place of `recipe-run` and `root` as the caller. As with `recipe-run`, a failed step leaves no state, and a failed check alone leaves one; `first-boot` exits `1` either way, and eeploi builds such a server again.
 
 ## Server report
 

@@ -2478,7 +2478,7 @@ RDL="$WORK/rel-fbchanged" fb refuse "a changed file" "changed file: ubuntu-26.04
 nothing_ran "first-boot: a changed file"
 RDL="$WORK/rel-min-high" fb refuse "min-helper higher than this helper" "needs eeploi-helper $NEXT_MINOR or newer" first-boot 0.4.0 hetzner
 # Once per server: after a good run here, never again; checked under the lock.
-FB_DONE="a recipe-run already ran well here"
+FB_DONE="a recipes state is already here"
 RSTATE="$WORK/recipes-same" fb refuse "a state is there" "lock: $WORK/recipes-same/.lock
 eeploi-helper: $FB_DONE ($WORK/recipes-same/state): first-boot refused" first-boot 0.4.0 hetzner
 nothing_ran "a state is there"

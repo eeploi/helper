@@ -2577,7 +2577,7 @@ case "$command" in
     if [ "$command" = first-boot ]; then
       # D-47: one first boot per server: never after a good run here, checked under the lock.
       [ ! -e "$RECIPES_STATE/state" ] && [ ! -L "$RECIPES_STATE/state" ] \
-        || fail "a recipe-run already ran well here ($RECIPES_STATE/state): first-boot refused"
+        || fail "a recipes state is already here ($RECIPES_STATE/state): first-boot refused"
       FIRST_BOOT=1
       R_STARTS+=("$RECIPE_FIRST_START")
     fi
