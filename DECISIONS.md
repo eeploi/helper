@@ -401,3 +401,12 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Why:** the server keeps a record of its own provider, written at first boot, that only root can change, so a caller can't run another provider's release on it, and the gap D-27 accepts is closed. Required, with no fallback: eeploi is in development and no server needs to keep working without the line.
 - **Accepted:** a `recipes.conf` written before its recipes named the provider is refused, as one without `PHP` is: such a server is rebuilt. A helper before this one refuses a `recipes.conf` with the line ("invalid line"), and this one refuses one without it, so the helper and the recipes release that writes the line go out together.
 - **Where:** `eeploi-helper`
+
+## D-47: first-boot is for root itself, once per server
+
+- **Kind:** decision
+- **Decided:** 2026-12-06, 1.6.0
+- **What:** `first-boot <version> <provider>` is the one subcommand root calls itself, from a new server's first boot: the user id must be 0 and `SUDO_USER` empty, so a call through sudo is refused, from any user. Every other subcommand keeps D-2, and `first-boot` keeps D-1. It is refused once `/var/lib/eeploi/recipes/state` is there (a good run happened here), checked under `recipe-run`'s lock. It checks, downloads and verifies as `recipe-run` does, also needs `first-boot/start.sh` in the manifest, and runs every step in manifest order, whatever its marker, each after `stack/start.sh`, `stack/values.sh` and `first-boot/start.sh`. Then every check, the state (with the `always` steps only, so `recipe-run` compares those) and the kept set, as `recipe-run`. It reads no first-boot values: the steps read their own.
+- **Why:** the first boot runs the signed recipes release instead of steps written into the server's user data. Root can already do anything, so a caller that is root gains nothing; the deploy user's way in, the one sudo rule, is unchanged, and through it `first-boot` is refused. One run per server: after a good run only `recipe-run` updates it.
+- **Accepted:** a failed first boot leaves no state: such a server is rebuilt, and never gets a `recipe-run`. On this path the environment is root's own, not one sudo reset, so the dry-run settings (D-12) come from it; root can change the server anyway.
+- **Where:** `eeploi-helper`
