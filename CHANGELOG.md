@@ -6,12 +6,25 @@ A pull request adds its line under Unreleased. The pull request that raises `VER
 
 ## Unreleased
 
-- Added: `eeploi-helper --version` and `eeploi-helper --help`, for any user, with or without sudo: the version, and the usage line with every subcommand and its arguments, one line each, by area. They run before `helper.conf` is read and before the caller check, read nothing, change nothing and go to no log. `SUBCOMMANDS.md` is made from `--help`.
-- Changed: a caller that isn't root is refused with `runs only through sudo, as the deploy user`, before `helper.conf` is read. It got `untrusted config` before, for a `helper.conf` that is fine. `first-boot` keeps its own message.
-- Changed: `self-update` checks the new file with `--version`, in place of `version`.
-- Changed: `version` is deprecated and goes in 1.8.0: use `--version`. Until then it still prints the version alone, as a 1.6.0 helper's `self-update` expects of the new file. A server on 1.6.0 updates to 1.7.0 before 1.8.0.
-- Changed: the vhost `vhost-write` writes runs only `index.php`, Laravel's front controller. Every other address ending in `.php` answers 404, so a `.php` file elsewhere under `public/` is neither run nor served as text. An app with a second PHP entry file stops working. A vhost written before changes when eeploi writes it again; a vhost adopted with `vhost-set-root` is not changed.
-- Changed: the README keeps the overview. How each part works moved to `docs/`, one page per area. The list of subcommands comes only from `--help` now, with a line on what each does: `SUBCOMMANDS.md` is made from it.
+## 1.7.0
+
+Tells anyone which helper is installed and what it takes, and runs only `index.php` in a site's vhost.
+
+### Breaking
+
+- A dry run as a user that isn't root needs `EEPLOI_HELPER_UID=0` now, because the caller check (D-48) runs before anything else but `--version` and `--help`. `EEPLOI_HELPER_DRY_RUN=1 SUDO_USER=eeploi bash eeploi-helper php-fpm-reload 8.4` ran on 1.6.0 and is refused (exit 64) on 1.7.0. See `docs/dry-run.md`.
+
+### Added
+
+- `eeploi-helper --version` and `eeploi-helper --help`, for any user, with or without sudo: the version, and the usage line with every subcommand and its arguments, one line each, by area. They run before `helper.conf` is read and before the caller check, read nothing, change nothing and go to no log. `SUBCOMMANDS.md` is made from `--help`.
+
+### Changed
+
+- A caller that isn't root is refused with `runs only through sudo, as the deploy user`, before `helper.conf` is read. It got `untrusted config` before, for a `helper.conf` that is fine. `first-boot` keeps its own message.
+- `self-update` checks the new file with `--version`, in place of `version`.
+- `version` is deprecated and goes in 1.8.0: use `--version`. Until then it still prints the version alone, as a 1.6.0 helper's `self-update` expects of the new file. A server on 1.6.0 updates to 1.7.0 before 1.8.0.
+- The vhost `vhost-write` writes runs only `index.php`, Laravel's front controller. Every other address ending in `.php` answers 404, so a `.php` file elsewhere under `public/` is neither run nor served as text. An app with a second PHP entry file stops working. A vhost written before changes when eeploi writes it again; a vhost adopted with `vhost-set-root` is not changed.
+- The README keeps the overview. How each part works moved to `docs/`, one page per area. The list of subcommands comes only from `--help` now, with a line on what each does: `SUBCOMMANDS.md` is made from it.
 
 ## 1.6.0
 
