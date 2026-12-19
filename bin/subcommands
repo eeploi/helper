@@ -5,7 +5,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# shellcheck disable=SC2016 # the backticks are Markdown
-printf '# Subcommands\n\nMade by `bin/subcommands` from `eeploi-helper --help`: change the help, not this file. What each one does: [docs/subcommands.md](docs/subcommands.md).\n\n```\n'
+cat << 'EOF'
+# Subcommands
+
+Made by `bin/subcommands` from `eeploi-helper --help`: change the help, not this file. What each one does: [docs/subcommands.md](docs/subcommands.md).
+
+```
+EOF
 env -i PATH="$PATH" bash eeploi-helper --help
-printf '```\n'
+echo '```'

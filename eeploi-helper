@@ -202,10 +202,15 @@ case "${1:-}" in
     exit 0 ;;
 esac
 
-# D-48: a caller that isn't root never came through the sudo rule. Said before the config check, which
-# would call a root-owned helper.conf untrusted, as it isn't the caller's (D-4).
-if [ "$RUN_UID" != 0 ]; then
-  [ "${1:-}" != first-boot ] || fail "first-boot runs as root itself, never through sudo"
+# Who may call, checked before the config is read: the config check would call a root-owned
+# helper.conf untrusted for a caller that isn't root, as it isn't the caller's (D-4).
+if [ "${1:-}" = first-boot ]; then
+  # D-47: first-boot alone is for root itself, at the first boot, never through sudo (sudo sets
+  # SUDO_USER, and under the rule's env_reset (D-12) a caller can't clear it).
+  [ -z "$CALLER" ] && [ "$RUN_UID" = 0 ] || fail "first-boot runs as root itself, never through sudo"
+  CALLER=root
+elif [ "$RUN_UID" != 0 ]; then
+  # D-48: a caller that isn't root never came through the sudo rule.
   fail "runs only through sudo, as the deploy user"
 fi
 
@@ -1943,15 +1948,8 @@ db_create_sql() {
   [ -z "$DB_TCP_GRANT" ] || echo "GRANT ALL PRIVILEGES ON \`$esc\`.* TO '$3'@'127.0.0.1';"
 }
 
-if [ "${1:-}" = first-boot ]; then
-  # D-47: first-boot alone is for root itself, at the first boot, never through sudo (sudo sets
-  # SUDO_USER, and under the rule's env_reset (D-12) a caller can't clear it).
-  [ -z "$CALLER" ] && [ "$RUN_UID" = 0 ] || fail "first-boot runs as root itself, never through sudo"
-  CALLER=root
-else
-  # D-2: only the deploy user, through sudo.
-  [ "$CALLER" = "$DEPLOY_USER" ] || fail "run through sudo as the deploy user $DEPLOY_USER"
-fi
+# D-2: only the deploy user, through sudo; first-boot's caller is root itself, checked above (D-47).
+[ "${1:-}" = first-boot ] || [ "$CALLER" = "$DEPLOY_USER" ] || fail "run through sudo as the deploy user $DEPLOY_USER"
 [ $# -ge 1 ] || fail "usage: eeploi-helper <subcommand> [arguments]"
 
 command=$1

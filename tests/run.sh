@@ -393,7 +393,7 @@ echo "== --version and --help: for anyone, before every check"
 HELP_TOP="usage: sudo eeploi-helper <subcommand> [arguments]"
 exact "--version as the deploy user" "$CUR" --version
 ok "--help as the deploy user" "$HELP_TOP" --help
-lacks "--help goes to no log" "log:" --help
+absent "--help goes to no log" "log:"
 RUID=1000 AS='' ETC_DIR="$WORK/etc-writable" exact "--version as a user without sudo, before the config" "$CUR" --version
 RUID=1000 AS='' ETC_DIR="$WORK/etc-writable" ok "--help as a user without sudo, before the config" "$HELP_TOP" --help
 DRYRUN='' AS='' exact "--version as this user, without the dry run" "$CUR" --version
@@ -424,28 +424,23 @@ AS=deploy ETC_DIR="$WORK/etc-conf" exact "version alone, for the deploy user fro
 
 echo "== --help: every subcommand, with the arguments of its usage line; SUBCOMMANDS.md"
 call --help
+has "--help: version is deprecated" "  version  (deprecated: use --version; removed in 1.8.0)"
+has "--help: first-boot is root's" "  first-boot <version> <provider>  (root itself, at the first boot, never through sudo)"
 HELP_LINES=$(sed -n 's/^  \([a-z].*\)$/\1/p' <<< "$OUT" | sed 's/  (.*)$//')
 # shellcheck disable=SC2016 # the $ is the helper's, for sed
 SUBS=$(sed -n '/^case "\$command" in$/,/^esac$/s/^  \([a-z][a-z0-9|-]*\))$/\1/p' "$HELPER" | tr '|' '\n')
-missing='' stale='' twice='' unlike=''
-for sub in $SUBS; do grep -qE "^$sub( |$)" <<< "$HELP_LINES" || missing="$missing $sub"; done
-while read -r sub _; do grep -qxF "$sub" <<< "$SUBS" || stale="$stale $sub"; done <<< "$HELP_LINES"
-twice=$(cut -d' ' -f1 <<< "$HELP_LINES" | sort | uniq -d | tr '\n' ' ')
-# Each usage line the helper gives, but its own and recipe-run's and first-boot's shared one.
-while IFS= read -r usage; do
-  grep -qxF "$usage" <<< "$HELP_LINES" || unlike="$unlike
-  $usage"
-done < <(sed -n 's/.*fail "usage: \([a-z][^"]*\)".*/\1/p' "$HELPER" | grep -v '^eeploi-helper ')
-for sub in recipe-run first-boot; do
-  grep -qxF "$sub <version> <provider>" <<< "$HELP_LINES" || unlike="$unlike
-  $sub <version> <provider>"
-done
-if [ -n "$SUBS" ] && [ -z "$missing" ]; then pass; else failure "--help names every subcommand" "missing:$missing"; fi
-if [ -n "$HELP_LINES" ] && [ -z "$stale" ]; then pass; else failure "--help names only subcommands" "not a subcommand:$stale"; fi
-if [ -z "$twice" ]; then pass; else failure "--help names each subcommand once" "twice: $twice"; fi
-if [ -z "$unlike" ]; then pass; else failure "--help has each usage line as it is" "not in --help:$unlike"; fi
-has "--help: version is deprecated" "  version  (deprecated: use --version; removed in 1.8.0)"
-has "--help: first-boot is root's" "  first-boot <version> <provider>  (root itself, at the first boot, never through sudo)"
+check "the dispatch is read" test -n "$SUBS"
+check "--help names every subcommand, once" diff <(sort <<< "$SUBS") <(cut -d' ' -f1 <<< "$HELP_LINES" | sort)
+# Each usage line the helper gives, but its own. The one arm with two names has "usage: $command …".
+# shellcheck disable=SC2016 # the $ is the helper's, for sed
+SHARED_ARGS=$(sed -n 's/.*fail "usage: \$command \([^"]*\)".*/\1/p' "$HELPER")
+# shellcheck disable=SC2016 # the $ is the helper's, for sed
+SHARED=$(sed -n '/^case "\$command" in$/,/^esac$/s/^  \([a-z][a-z0-9-]*|[a-z0-9|-]*\))$/\1/p' "$HELPER" | tr '|' '\n')
+unlike=$({ sed -n 's/.*fail "usage: \([a-z][^"]*\)".*/\1/p' "$HELPER" | grep -v '^eeploi-helper '
+  for sub in $SHARED; do echo "$sub $SHARED_ARGS"; done; } | grep -vxFf <(printf '%s\n' "$HELP_LINES"))
+check "the arm with two names and its usage line are read" test -n "$SHARED" -a -n "$SHARED_ARGS"
+if [ -z "$unlike" ]; then pass; else failure "--help has each usage line as it is" "not in --help:
+$unlike"; fi
 check "SUBCOMMANDS.md is what bin/subcommands makes" diff -u "$ROOT/SUBCOMMANDS.md" <(bash "$ROOT/bin/subcommands")
 
 echo "== refusals"
@@ -569,11 +564,9 @@ ETC_DIR="$WORK/etc-twice" refuse "config set twice" "set twice" version
 ETC_DIR="$WORK/etc-writable" refuse "config writable by others" "untrusted config" version
 ETC_DIR="$WORK/etc-link" refuse "config as a link" "untrusted config" version
 ETC_DIR="$WORK/etc-inject" refuse "config with a command" "invalid line" version
-# Without the dry run the helper runs as the tests do, not as root, so it stops before it reads any file:
-# an override can't be seen at work there. So the user id override is ignored, and every override is
+# Without the dry run the helper runs as the tests do, not as root, so it stops before it reads any file
+# ("this user, without the dry run" above): an override can't be seen at work there. Every override is
 # read in the dry run's block alone.
-DRYRUN='' AS=deploy ETC_DIR="$WORK/etc-conf" refuse "EEPLOI_HELPER_UID and EEPLOI_HELPER_ETC ignored without dry run" \
-  "runs only through sudo, as the deploy user" version
 check "every override is read in the dry run's block alone" test -z "$(awk '/^if \[ -n "\$DRY" \]; then$/ { b = 1; next }
   b && /^fi$/ { b = 0; next } !b && /EEPLOI_HELPER_/ && !/^[[:space:]]*#/ && !/EEPLOI_HELPER_DRY_RUN/' "$HELPER")"
 
@@ -582,8 +575,6 @@ ETC_DIR="$WORK/etc-new" ok "with marker" "run: ufw delete allow 22/tcp" firewall
 refuse "without marker" "only runs on a server eeploi created" firewall-close-22
 ETC_DIR="$WORK/etc-newwritable" refuse "marker writable by others" "only runs on a server eeploi created" firewall-close-22
 ETC_DIR="$WORK/etc-new" refuse "with arguments" "usage" firewall-close-22 now
-DRYRUN='' ETC_DIR="$WORK/etc-new" refuse "without dry run: refused before the marker is read" \
-  "runs only through sudo, as the deploy user" firewall-close-22
 
 echo "== nginx user (site-user-create)"
 # A new site user: no registry, no user, group or home of that name.
@@ -2515,7 +2506,7 @@ fbfile ubuntu-26.04/01-packages.sh 'echo packages {php}\n'
 RSRC="$WORK/rsrc-fb" release fb
 # fb <ok|refuse|fails|lacks> <name> <expected> <args...>: as root itself (no SUDO_USER, user id 0), with
 # the first-boot release.
-fb() { local kind=$1; shift; AS=${AS-} RUID=${RUID-0} RDL=${RDL:-$WORK/rel-fb} recipe "$kind" "$@"; }
+fb() { local kind=$1; shift; AS=${AS-} RDL=${RDL:-$WORK/rel-fb} recipe "$kind" "$@"; }
 FB_GATE="first-boot runs as root itself, never through sudo"
 fb ok "root itself" "first-boot 0.4.0 hetzner ubuntu-26.04" first-boot 0.4.0 hetzner
 fb ok "logged as root" "log: eeploi-helper: root: first-boot 0.4.0 hetzner" first-boot 0.4.0 hetzner
