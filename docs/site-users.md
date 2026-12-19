@@ -43,3 +43,9 @@ setsid --wait runuser -u <user> -- env -i HOME=/srv/eeploi/<user> USER=<user> LO
 `--wait` keeps the script's exit code.
 
 The system log gets `run-as <user>`, never the script.
+
+| Subcommand | Does |
+|---|---|
+| `site-user-create <user> <domain>` | Makes the site user for a domain: the registry file, the user and its group, and its home `/srv/eeploi/<user>` (`750`, the nginx user may pass through). Called again for the same user and domain, it changes nothing. Deploy user only |
+| `run-as <user>` | Runs the script from stdin with `bash` as the site user, in a clean environment. Nothing goes on the command line. Deploy user only |
+| `releases-own <user>` | Gives the site's `releases` folder, `/srv/eeploi/<user>/<domain>/releases` with the domain from the registry, and every folder and single-link file in it that root or the deploy user owns back to the site user, in one walk (`find -depth … -execdir chown -h`, so links are changed themselves and never followed, a folder's files come before the folder, and other users' files and files with more than one link stay as they are). Runs from inside the site's folder, which may not be a link, and only with `fs.protected_hardlinks` on. Deploy user only |

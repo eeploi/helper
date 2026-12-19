@@ -424,9 +424,12 @@ AS=deploy ETC_DIR="$WORK/etc-conf" exact "version alone, for the deploy user fro
 
 echo "== --help: every subcommand, with the arguments of its usage line; SUBCOMMANDS.md"
 call --help
-has "--help: version is deprecated" "  version  (deprecated: use --version; removed in 1.8.0)"
-has "--help: first-boot is root's" "  first-boot <version> <provider>  (root itself, at the first boot, never through sudo)"
-HELP_LINES=$(sed -n 's/^  \([a-z].*\)$/\1/p' <<< "$OUT" | sed 's/  (.*)$//')
+HELP_OUT=$OUT
+# A subcommand's line: two spaces, the subcommand and its arguments, two spaces or more, what it does.
+check "--help says what each subcommand does" test -z "$(grep '^  [a-z]' <<< "$HELP_OUT" | grep -vE '^  [a-z][^ ]*( [^ ]+)*  +[A-Z][^ ]')"
+check "--help: version is deprecated" grep -qE '^  version +Prints the version; deprecated: use --version, removed in 1\.8\.0$' <<< "$HELP_OUT"
+check "--help: first-boot is root's" grep -qE '^  first-boot <version> <provider> +.*; root itself, never through sudo$' <<< "$HELP_OUT"
+HELP_LINES=$(sed -n 's/^  \([a-z].*\)$/\1/p' <<< "$HELP_OUT" | sed 's/  .*$//')
 # shellcheck disable=SC2016 # the $ is the helper's, for sed
 SUBS=$(sed -n '/^case "\$command" in$/,/^esac$/s/^  \([a-z][a-z0-9|-]*\))$/\1/p' "$HELPER" | tr '|' '\n')
 check "the dispatch is read" test -n "$SUBS"

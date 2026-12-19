@@ -24,10 +24,14 @@ Anyone can run `eeploi-helper --version` and `eeploi-helper --help`, without sud
 
 ## Documentation
 
-- [Subcommands](SUBCOMMANDS.md): each one with its arguments, as `--help` gives them
-- [Subcommands in detail](docs/subcommands.md)
+- [Subcommands](SUBCOMMANDS.md): each one with its arguments and what it does, as `--help` gives them
+- [Calling the helper](docs/calling.md)
+- [nginx, vhosts and certificates](docs/vhosts.md)
+- [PHP-FPM](docs/php.md)
 - [Site users](docs/site-users.md)
 - [Redis per site](docs/redis.md)
+- [Workers and cron](docs/workers.md)
+- [Take-over](docs/take-over.md)
 - [Settings on the server](docs/settings.md)
 - [Databases](docs/databases.md)
 - [Self-update](docs/self-update.md)

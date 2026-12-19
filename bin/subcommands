@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 cat << 'EOF'
 # Subcommands
 
-Made by `bin/subcommands` from `eeploi-helper --help`: change the help, not this file. What each one does: [docs/subcommands.md](docs/subcommands.md).
+Made by `bin/subcommands` from `eeploi-helper --help`: change the help, not this file. How each part works: [the docs](README.md#documentation).
 
 ```
 EOF
