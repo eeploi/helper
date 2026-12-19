@@ -20,8 +20,11 @@ The helper has a fixed list of subcommands. Each one checks its arguments and do
 
 One subcommand is not for that user: `first-boot`, which root runs itself, once, at a new server's first boot. Through sudo it is refused.
 
+Anyone can run `eeploi-helper --version` and `eeploi-helper --help`, without sudo: they read nothing and change nothing.
+
 ## Documentation
 
+- [Subcommands](SUBCOMMANDS.md): each one with its arguments, as `--help` gives them
 - [Subcommands in detail](docs/subcommands.md)
 - [Site users](docs/site-users.md)
 - [Redis per site](docs/redis.md)
@@ -70,7 +73,7 @@ Plain bash and `minisign`: the `recipe-run` cases sign test releases with a key 
 - **Fixed actions.** Each subcommand does one thing. There is no way to pass a command.
 - **Checked input.** Domains, paths, versions, sockets and configs are checked against strict patterns. Paths must stay inside the allowed home folders, also after resolving links.
 - **One user per site.** Each site runs as its own Linux user, listed in a root-owned registry. The helper acts as a site user only after the site user check, and root writes nothing inside a site's home. The one exception, `releases-own`, only hands the site's releases back to the site user.
-- **Called through sudo.** The helper refuses to run unless `SUDO_USER` is an allowed user. The one exception is `first-boot`, which runs only as root itself (user id 0, no `SUDO_USER`) and only before a good run here.
+- **Called through sudo.** The helper refuses to run unless `SUDO_USER` is an allowed user. The one exception is `first-boot`, which runs only as root itself (user id 0, no `SUDO_USER`) and only before a good run here. `--version` and `--help` are no subcommands: they run for anyone, before every check, and read nothing.
 - **Fixed environment.** The first line is `#!/bin/bash`, never a `bash` found on `PATH`. `PATH`, `TMPDIR`, `HOME` (`/root`), the locale (`LC_ALL=C`) and the umask are set by the helper, not taken from the caller. `curl` reads no curlrc.
 - **Signed releases.** Every release is signed with minisign. The helper only installs a release signed with the key built into it.
 - **Signed recipes.** `recipe-run` runs only steps from a recipes release signed with the recipes key built into the helper, each file checked against the signed manifest. The values come from a root-owned file on the server, never from the caller.

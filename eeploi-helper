@@ -9,7 +9,7 @@ umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export TMPDIR=/tmp HOME=/root LC_ALL=C
 
-VERSION='1.6.0'
+VERSION='1.7.0'
 
 # The minisign public key releases are signed with (minisign.pub, key id A2C97024AB6219A8).
 PUBKEY='RWSoGWKrJHDJoknVaEcX3dz5ew9zWZPqae2Qn2d3M+SGxNBT99NZGiLA'
@@ -48,7 +48,7 @@ CALLER="${SUDO_USER:-}"
 # folder with the files kernel, uptime, failed, ss, df and meminfo, the output of uname -r, /proc/uptime,
 # systemctl --failed, ss, df and /proc/meminfo),
 # EEPLOI_HELPER_REBOOT_STATE for the file with the time of the last reboot server-reboot started,
-# EEPLOI_HELPER_UID for the user id first-boot checks (the tests never run as root).
+# EEPLOI_HELPER_UID for the user id the helper checks (the tests never run as root).
 ETC=/etc/eeploi
 NGINX_CONF=/etc/nginx/nginx.conf
 NGINX_LOGS=/var/log/nginx
@@ -121,6 +121,93 @@ closed() {
 # trusted <path>: a closed file in a closed folder.
 trusted() { closed -f "$1" && closed -d "$(dirname -- "$1")"; }
 
+# usage_text: what --help prints, every subcommand with its arguments, by area. SUBCOMMANDS.md is made
+# from it (bin/subcommands), and the tests hold it to the dispatch below and its usage lines.
+usage_text() {
+  cat << 'EOF'
+usage: sudo eeploi-helper <subcommand> [arguments]
+       eeploi-helper --version | --help
+
+nginx and vhosts:
+  nginx-test
+  nginx-reload
+  vhost-write <domain> <user> <php-version>
+  vhost-backup <domain>
+  vhost-restore <domain>
+  vhost-enable <domain>
+  vhost-disable <domain>
+  vhost-remove <domain>
+  vhost-set-root <domain> <old-root> <new-root>
+  vhost-set-socket <domain> <from-socket> <to-socket>
+  vhost-set-cert <domain>
+
+Certificates:
+  ssl-csr <name>
+  ssl-write <name> < certificate
+  ssl-remove <name>
+
+Site users:
+  site-user-create <user> <domain>
+  run-as <user> < script
+  releases-own <user>
+
+PHP:
+  php-fpm-reload <version>
+  php-pool-write <version> <user>
+
+Redis:
+  redis-create <user> [<mb>]
+  redis-start <user>
+  redis-stop <user>
+
+Databases:
+  db-create <engine> <name> <user> <socket|password> [< password]
+
+Workers and cron:
+  supervisor-write <program> <user> <directory> <processes> < command
+  supervisor-remove <program>
+  supervisor-remove-site <domain>
+  supervisor-pause <config>
+  supervisor-resume <config>
+  supervisor-update
+  cron-write <user> < line
+  cron-remove <user>
+
+Take-over:
+  crontab-remove-lines <domain> < lines
+  crontab-restore <domain>
+  env-install <from-file> <to-file> <owner>
+  storage-copy <from-dir> <to-dir> <owner>
+
+Server:
+  firewall-close-22
+  recipe-run <version> <provider>
+  first-boot <version> <provider>  (root itself, at the first boot, never through sudo)
+  server-report
+  server-usage
+  server-reboot
+
+The helper:
+  self-update <version>
+  version  (deprecated: use --version; removed in 1.8.0)
+EOF
+}
+
+# D-48: --version and --help are for anyone, before every check below. They read nothing and change
+# nothing, so they go to no log.
+case "${1:-}" in
+  --version|--help)
+    [ $# -eq 1 ] || fail "usage: eeploi-helper $1"
+    if [ "$1" = --version ]; then echo "$VERSION"; else usage_text; fi
+    exit 0 ;;
+esac
+
+# D-48: a caller that isn't root never came through the sudo rule. Said before the config check, which
+# would call a root-owned helper.conf untrusted, as it isn't the caller's (D-4).
+if [ "$RUN_UID" != 0 ]; then
+  [ "${1:-}" != first-boot ] || fail "first-boot runs as root itself, never through sudo"
+  fail "runs only through sudo, as the deploy user"
+fi
 
 # The deploy user: eeploi, or DEPLOY_USER from helper.conf. The file is parsed, never sourced.
 # recipes.conf names it too, by the same rule.
@@ -1877,6 +1964,8 @@ shift
 
 # D-1: a fixed list of subcommands, each with checked arguments and one fixed action.
 case "$command" in
+  # Deprecated for --version, removed in 1.8.0. A 1.6.0 helper's self-update runs it on the new file
+  # and wants the version alone, on stdout and stderr together.
   version)
     echo "$VERSION" ;;
 
@@ -2533,7 +2622,7 @@ case "$command" in
       echo "run: ${fetch[*]} -o <download>/<file> <url>"
       echo "run: minisign ${VERIFY[*]} -P $PUBKEY -m <download>/eeploi-helper -x <download>/eeploi-helper.minisig"
       echo "run: bash -n <download>/eeploi-helper"
-      echo "check: <download>/eeploi-helper version = $1"
+      echo "check: <download>/eeploi-helper --version = $1"
       echo "install: $INSTALL_PATH (root:root 755)"
       exit 0
     fi
@@ -2547,7 +2636,8 @@ case "$command" in
     "$MINISIGN" "${VERIFY[@]}" -P "$PUBKEY" -m "$work/eeploi-helper" -x "$work/eeploi-helper.minisig" \
       || fail "signature check failed, nothing changed"
     bash -n "$work/eeploi-helper" || fail "the new helper is not valid bash, nothing changed"
-    got=$(env -i PATH="$PATH" SUDO_USER="$CALLER" bash "$work/eeploi-helper" version 2>&1) \
+    # D-48: --version, which every newer helper has; it runs before the new file's checks.
+    got=$(env -i PATH="$PATH" bash "$work/eeploi-helper" --version 2>&1) \
       || fail "the new helper does not run, nothing changed"
     [ "$got" = "$1" ] || fail "the new helper says version $got, expected $1, nothing changed"
     new=$(mktemp "$INSTALL_PATH.eeploi.XXXXXX")

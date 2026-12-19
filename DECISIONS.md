@@ -31,7 +31,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 
 - **Kind:** decision
 - **Decided:** 2026-11-15, PR #14
-- **What:** the helper runs only through sudo, with `SUDO_USER` the deploy user (`eeploi`, or `DEPLOY_USER` in `/etc/eeploi/helper.conf`, never `root`). The sudo rule names the helper's path and nothing else. Other users, the panels' users among them, are refused for every subcommand. One exception since 1.6.0: `first-boot`, for root itself (D-47).
+- **What:** the helper runs only through sudo, with `SUDO_USER` the deploy user (`eeploi`, or `DEPLOY_USER` in `/etc/eeploi/helper.conf`, never `root`). The sudo rule names the helper's path and nothing else. Other users, the panels' users among them, are refused for every subcommand. One exception since 1.6.0: `first-boot`, for root itself (D-47). Since 1.7.0 `--version` and `--help`, which are no subcommands, run for anyone before this check (D-48).
 - **Why:** one caller, one rule. Before 1.0.2 the panels' users could call the subcommands that take no site user; nothing eeploi does needs that.
 - **Where:** `eeploi-helper`
 
@@ -106,7 +106,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 
 - **Kind:** decision
 - **Decided:** 2026-11-10, PR #1
-- **What:** each call but `version` logs the caller, the subcommand and its arguments. What comes on stdin (a certificate, a command, a password, a script) is never logged.
+- **What:** each call but `version` logs the caller, the subcommand and its arguments. Since 1.7.0 `--version` and `--help` don't log either (D-48). What comes on stdin (a certificate, a command, a password, a script) is never logged.
 - **Why:** a record of what root did, without secrets in it. The arguments are checked and hold none.
 - **Where:** `eeploi-helper`
 
@@ -409,4 +409,13 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **What:** `first-boot <version> <provider>` is the one subcommand root calls itself, from a new server's first boot: the user id must be 0 and `SUDO_USER` empty, so a call through sudo is refused, from any user. This rests on the sudo rule's `env_reset` (D-12): a rule that let the caller set `SUDO_USER` would let it through. Every other subcommand keeps D-2, and `first-boot` keeps D-1. It is refused once `/var/lib/eeploi/recipes/state` is there (a good run happened here), checked under `recipe-run`'s lock. It checks, downloads and verifies as `recipe-run` does, also needs `first-boot/start.sh` in the manifest, and runs every step in manifest order, whatever its marker, each after `stack/start.sh`, `stack/values.sh` and `first-boot/start.sh`. Then every check, the state (with the `always` steps only, so `recipe-run` compares those) and the kept set, as `recipe-run`. It reads no first-boot values: the steps read their own.
 - **Why:** the first boot runs the signed recipes release instead of steps written into the server's user data. Root can already do anything, so a caller that is root gains nothing; the deploy user's way in, the one sudo rule, is unchanged, and through it `first-boot` is refused. One run per server: after a good run only `recipe-run` updates it.
 - **Accepted:** a first boot with a failed step leaves no state, and one with only a failed check leaves one, as `recipe-run` does; either way it exits 1, and such a server is rebuilt, never run again or given a `recipe-run`. `{name}` renders as `recipe-run` at a first boot too, as the recipes expect. On this path the environment is root's own, not one sudo reset, so the dry-run settings (D-12) come from it; root can change the server anyway.
+- **Where:** `eeploi-helper`
+
+## D-48: --version and --help are for anyone, before every check
+
+- **Kind:** decision
+- **Decided:** 2026-12-19, issue #50
+- **What:** `eeploi-helper --version` prints the version; `--help` prints the usage line and every subcommand with its arguments, one line each, by area (`SUBCOMMANDS.md` is made from it). Both run for any user, with or without sudo, before `helper.conf` is read and before the caller check (D-2), and go to no log (D-11). Anything after them is refused. Next, a caller that isn't root is refused with "runs only through sudo, as the deploy user", also before `helper.conf` is read; `first-boot` keeps its own message (D-47). `version` stays until 1.8.0 and prints the version alone, since a 1.6.0 helper's `self-update` runs it on the new file and compares all it prints with the version asked for. From 1.7.0, `self-update` checks the new file with `--version`.
+- **Why:** which helper is installed, and what it takes, needs no root: both read nothing and change nothing. A caller that isn't root got "untrusted config" for a `helper.conf` that is fine, because the trust check (D-4) wants the file owned by whoever runs the helper.
+- **Accepted:** `self-update`'s check that the new file runs no longer reads `helper.conf` or passes the caller check in it, as `version` did before 1.7.0. A server on 1.6.0 goes to 1.8.0 through 1.7.0.
 - **Where:** `eeploi-helper`

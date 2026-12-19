@@ -6,7 +6,7 @@ Every site runs as its own Linux user, a site user, with its home in `/srv/eeplo
 
 | Subcommand | Does |
 |---|---|
-| `version` | Prints the helper version |
+| `version` | Prints the helper version. Deprecated: use `eeploi-helper --version`, which anyone may run without sudo. Removed in 1.8.0 |
 | `nginx-test` | `nginx -t` |
 | `nginx-reload` | Reloads nginx |
 | `php-fpm-reload <version>` | Reloads PHP-FPM for that version, like `8.4` |
@@ -52,4 +52,4 @@ Every site runs as its own Linux user, a site user, with its home in `/srv/eeplo
 
 Allowed home folders: `/home/ploi`, `/home/forge`, `/home/eeploi`, the deploy user's, and `/srv/eeploi/<user>` of a site user.
 
-Only the deploy user may call the helper, through sudo. `ploi`, `forge` and every other user are refused, for every subcommand. Since 1.0.2; before, `ploi` and `forge` could call the subcommands that take no site user.
+Only the deploy user may call the helper, through sudo. `ploi`, `forge` and every other user are refused, for every subcommand. Since 1.0.2; before, `ploi` and `forge` could call the subcommands that take no site user. A caller that isn't root is told so before anything is read (since 1.7.0). `--version` and `--help` are no subcommands: they run for anyone.

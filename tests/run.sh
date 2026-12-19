@@ -145,7 +145,7 @@ NEWER=$NEXT_MAJOR
 #   RSTATE (recipe-run's state folder), RDL (the recipes release, a folder), RRES (steps and checks that fail),
 #   NOW_AT (the time recipe-run writes, and now for server-reboot), REP (what server-report reads from the
 #   system, a folder), RBOOT (server-reboot's file with the last reboot, default none in a folder that is there),
-#   RUID (the user id first-boot checks, default the real one),
+#   RUID (the user id the helper checks, default 0, root as through sudo; empty for the real one),
 #   ERR_TO (where stderr goes, default with stdout: /dev/null to read stdout alone)
 call() {
   local dry=${DRYRUN-1}
@@ -165,7 +165,7 @@ call() {
     EEPLOI_HELPER_NOW="${NOW_AT:-}" \
     EEPLOI_HELPER_REPORT="${REP:-}" \
     EEPLOI_HELPER_REBOOT_STATE="${RBOOT:-$WORK/reboot-none/reboot}" \
-    EEPLOI_HELPER_UID="${RUID:-}" \
+    EEPLOI_HELPER_UID="${RUID-0}" \
     bash "${BIN:-$HELPER}" "$@" 2> "${ERR_TO:-/dev/stdout}")
   CODE=$?
 }
@@ -232,8 +232,9 @@ echo "== syntax"
 check "bash -n eeploi-helper" bash -n "$HELPER"
 check "bash -n tests/run.sh" bash -n "$ROOT/tests/run.sh"
 check "bash -n tests/decisions.sh" bash -n "$ROOT/tests/decisions.sh"
+check "bash -n bin/subcommands" bash -n "$ROOT/bin/subcommands"
 if command -v shellcheck > /dev/null; then
-  check "shellcheck" shellcheck "$HELPER" "$ROOT/tests/run.sh" "$ROOT/tests/decisions.sh"
+  check "shellcheck" shellcheck "$HELPER" "$ROOT/tests/run.sh" "$ROOT/tests/decisions.sh" "$ROOT/bin/subcommands"
 else
   echo "note: shellcheck is not installed, skipped (CI runs it)"
 fi
@@ -379,6 +380,74 @@ SITE=/srv/eeploi/shop_example/shop.example
 ok "env" "runuser -u shop_example -- sh -c" env-install /home/ploi/example.com/.env $SITE/.env shop_example
 ok "storage-copy" "run: runuser -u ploi -- tar -C /home/ploi/a/storage -cf - . | runuser -u shop_example -- tar -C $SITE/storage -xf - --no-same-owner" storage-copy /home/ploi/a/storage $SITE/storage shop_example
 
+# exact <name> <expected output> <args...>: exit 0 and the output, stdout and stderr together, is the text.
+exact() {
+  local name=$1 expected=$2
+  shift 2
+  call "$@"
+  if [ "$CODE" -eq 0 ] && [ "$OUT" = "$expected" ]; then pass; else failure "$name" "exit $CODE, expected 0 and exactly: $expected
+$OUT"; fi
+}
+
+echo "== --version and --help: for anyone, before every check"
+HELP_TOP="usage: sudo eeploi-helper <subcommand> [arguments]"
+exact "--version as the deploy user" "$CUR" --version
+ok "--help as the deploy user" "$HELP_TOP" --help
+lacks "--help goes to no log" "log:" --help
+RUID=1000 AS='' ETC_DIR="$WORK/etc-writable" exact "--version as a user without sudo, before the config" "$CUR" --version
+RUID=1000 AS='' ETC_DIR="$WORK/etc-writable" ok "--help as a user without sudo, before the config" "$HELP_TOP" --help
+DRYRUN='' AS='' exact "--version as this user, without the dry run" "$CUR" --version
+DRYRUN='' AS='' ok "--help as this user, without the dry run" "$HELP_TOP" --help
+AS=alex_web exact "--version as root through sudo from another user" "$CUR" --version
+AS=alex_web ok "--help as root through sudo from another user" "$HELP_TOP" --help
+AS='' exact "--version as root itself" "$CUR" --version
+ETC_DIR="$WORK/etc-badline" exact "--version before helper.conf is read" "$CUR" --version
+refuse "--version with an argument" "usage: eeploi-helper --version" --version x
+refuse "--help with an argument" "usage: eeploi-helper --help" --help x
+
+echo "== a caller that isn't root: told before the config check"
+NOT_ROOT="runs only through sudo, as the deploy user"
+RUID=1000 refuse "a user that isn't root" "$NOT_ROOT" version
+RUID=1000 AS='' ETC_DIR="$WORK/etc-writable" refuse "before the config check" "$NOT_ROOT" server-usage
+absent "before the config check: no word on the config" "untrusted config"
+RUID=1000 AS='' refuse "no subcommand" "$NOT_ROOT"
+DRYRUN='' AS='' refuse "this user, without the dry run" "$NOT_ROOT" server-usage
+RUID=1000 AS='' ETC_DIR="$WORK/etc-writable" refuse "first-boot keeps its own message, before the config check" \
+  "first-boot runs as root itself, never through sudo" first-boot 0.4.0 hetzner
+
+echo "== version: what a 1.6.0 self-update runs on the new file"
+# A 1.6.0 helper's self-update runs the new file as root, through the config and caller checks, with
+# "version", and wants the version alone on stdout and stderr together. Passes on 1.6.0 too: it keeps a
+# note or a log line off version until 1.8.0 removes it.
+exact "version alone, stdout and stderr together" "$CUR" version
+AS=deploy ETC_DIR="$WORK/etc-conf" exact "version alone, for the deploy user from helper.conf" "$CUR" version
+
+echo "== --help: every subcommand, with the arguments of its usage line; SUBCOMMANDS.md"
+call --help
+HELP_LINES=$(sed -n 's/^  \([a-z].*\)$/\1/p' <<< "$OUT" | sed 's/  (.*)$//')
+# shellcheck disable=SC2016 # the $ is the helper's, for sed
+SUBS=$(sed -n '/^case "\$command" in$/,/^esac$/s/^  \([a-z][a-z0-9|-]*\))$/\1/p' "$HELPER" | tr '|' '\n')
+missing='' stale='' twice='' unlike=''
+for sub in $SUBS; do grep -qE "^$sub( |$)" <<< "$HELP_LINES" || missing="$missing $sub"; done
+while read -r sub _; do grep -qxF "$sub" <<< "$SUBS" || stale="$stale $sub"; done <<< "$HELP_LINES"
+twice=$(cut -d' ' -f1 <<< "$HELP_LINES" | sort | uniq -d | tr '\n' ' ')
+# Each usage line the helper gives, but its own and recipe-run's and first-boot's shared one.
+while IFS= read -r usage; do
+  grep -qxF "$usage" <<< "$HELP_LINES" || unlike="$unlike
+  $usage"
+done < <(sed -n 's/.*fail "usage: \([a-z][^"]*\)".*/\1/p' "$HELPER" | grep -v '^eeploi-helper ')
+for sub in recipe-run first-boot; do
+  grep -qxF "$sub <version> <provider>" <<< "$HELP_LINES" || unlike="$unlike
+  $sub <version> <provider>"
+done
+if [ -n "$SUBS" ] && [ -z "$missing" ]; then pass; else failure "--help names every subcommand" "missing:$missing"; fi
+if [ -n "$HELP_LINES" ] && [ -z "$stale" ]; then pass; else failure "--help names only subcommands" "not a subcommand:$stale"; fi
+if [ -z "$twice" ]; then pass; else failure "--help names each subcommand once" "twice: $twice"; fi
+if [ -z "$unlike" ]; then pass; else failure "--help has each usage line as it is" "not in --help:$unlike"; fi
+has "--help: version is deprecated" "  version  (deprecated: use --version; removed in 1.8.0)"
+has "--help: first-boot is root's" "  first-boot <version> <provider>  (root itself, at the first boot, never through sudo)"
+check "SUBCOMMANDS.md is what bin/subcommands makes" diff -u "$ROOT/SUBCOMMANDS.md" <(bash "$ROOT/bin/subcommands")
+
 echo "== refusals"
 AS='' refuse "not through sudo" "run through sudo" version
 AS=root refuse "root as caller" "run through sudo" version
@@ -500,22 +569,21 @@ ETC_DIR="$WORK/etc-twice" refuse "config set twice" "set twice" version
 ETC_DIR="$WORK/etc-writable" refuse "config writable by others" "untrusted config" version
 ETC_DIR="$WORK/etc-link" refuse "config as a link" "untrusted config" version
 ETC_DIR="$WORK/etc-inject" refuse "config with a command" "invalid line" version
-if [ ! -e /etc/eeploi/helper.conf ]; then
-  DRYRUN='' AS=deploy ETC_DIR="$WORK/etc-conf" refuse "EEPLOI_HELPER_ETC ignored without dry run" "run through sudo" version
-else
-  echo "note: /etc/eeploi/helper.conf exists here, skipped the override test"
-fi
+# Without the dry run the helper runs as the tests do, not as root, so it stops before it reads any file:
+# an override can't be seen at work there. So the user id override is ignored, and every override is
+# read in the dry run's block alone.
+DRYRUN='' AS=deploy ETC_DIR="$WORK/etc-conf" refuse "EEPLOI_HELPER_UID and EEPLOI_HELPER_ETC ignored without dry run" \
+  "runs only through sudo, as the deploy user" version
+check "every override is read in the dry run's block alone" test -z "$(awk '/^if \[ -n "\$DRY" \]; then$/ { b = 1; next }
+  b && /^fi$/ { b = 0; next } !b && /EEPLOI_HELPER_/ && !/^[[:space:]]*#/ && !/EEPLOI_HELPER_DRY_RUN/' "$HELPER")"
 
 echo "== firewall-close-22"
 ETC_DIR="$WORK/etc-new" ok "with marker" "run: ufw delete allow 22/tcp" firewall-close-22
 refuse "without marker" "only runs on a server eeploi created" firewall-close-22
 ETC_DIR="$WORK/etc-newwritable" refuse "marker writable by others" "only runs on a server eeploi created" firewall-close-22
 ETC_DIR="$WORK/etc-new" refuse "with arguments" "usage" firewall-close-22 now
-if [ ! -e /etc/eeploi/new-server ]; then
-  DRYRUN='' ETC_DIR="$WORK/etc-new" refuse "EEPLOI_HELPER_ETC ignored without dry run" "only runs on a server eeploi created" firewall-close-22
-else
-  echo "note: /etc/eeploi/new-server exists here, skipped the override test"
-fi
+DRYRUN='' ETC_DIR="$WORK/etc-new" refuse "without dry run: refused before the marker is read" \
+  "runs only through sudo, as the deploy user" firewall-close-22
 
 echo "== nginx user (site-user-create)"
 # A new site user: no registry, no user, group or home of that name.
@@ -640,7 +708,9 @@ check "every minisign run uses it" test "$(grep -F "\"${D}MINISIGN\"" "$HELPER" 
 check "no minisign flags outside VERIFY" test "$(grep -cE '(^|[^A-Za-z_])minisign +-' "$HELPER")" -eq 0
 check "bin/release verifies with -H" grep -qF 'verify() { minisign -V -H -p minisign.pub "$@"; }' "$ROOT/bin/release"
 check "bin/release has no other check" test "$(grep -cE 'minisign( +-[A-Za-z]+)* +-[A-Za-z]*V' "$ROOT/bin/release")" -eq 1
-BIN="$WORK/keyed-helper" ok "version check" "check: <download>/eeploi-helper version = $NEWER" self-update "$NEWER"
+BIN="$WORK/keyed-helper" ok "version check" "check: <download>/eeploi-helper --version = $NEWER" self-update "$NEWER"
+# The real check runs the new file with --version, outside the dry run.
+check "self-update runs --version on the new file" grep -qF "got=${D}(env -i PATH=\"${D}PATH\" bash \"${D}work/eeploi-helper\" --version 2>&1)" "$HELPER"
 BIN="$WORK/keyed-helper" ok "install" "install: /usr/local/sbin/eeploi-helper (root:root 755)" self-update "$NEWER"
 BIN="$WORK/keyed-helper" refuse "bad version with a key" "invalid version" self-update 1.2.3.4
 sed "s#^PUBKEY=.*#PUBKEY='RWQshort'#" "$HELPER" > "$WORK/badkey-helper"
@@ -895,7 +965,7 @@ ok "socket login logs engine, name, user and login" $'log: eeploi-helper: eeploi
 
 echo "== db-create stdin: an open pipe and a terminal"
 # The dry-run environment for timeout and script: the default fixtures, as call uses them.
-HELPER_ENV=(EEPLOI_HELPER_DRY_RUN=1 SUDO_USER=eeploi EEPLOI_HELPER_ETC="$WORK/etc-sites"
+HELPER_ENV=(EEPLOI_HELPER_DRY_RUN=1 EEPLOI_HELPER_UID=0 SUDO_USER=eeploi EEPLOI_HELPER_ETC="$WORK/etc-sites"
   EEPLOI_HELPER_NGINX_CONF="$WORK/nginx-default.conf" EEPLOI_HELPER_SYSTEM="$WORK/system")
 # helper_cmd <args...>: the dry-run helper as a command line, for timeout and script.
 helper_cmd() { printf '%q ' env -i PATH="$PATH" "${HELPER_ENV[@]}" bash "$HELPER" "$@"; }
