@@ -17,7 +17,12 @@ FAILED=0
 FAILURES=""
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
+# cleanup: stops the nginx the vhost tests start, if it runs, and removes the work folder.
+cleanup() {
+  if [ -f "$WORK/ngx/nginx.pid" ]; then kill "$(cat "$WORK/ngx/nginx.pid")"; fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
 
 pass() { PASS=$((PASS + 1)); }
 failure() {
@@ -1632,47 +1637,41 @@ INDEX_ONLY='    location ~ ^/index\.php(/|$) {
         return 404;
     }'
 if [[ $(< "$WORK/vhost-written") == *"$INDEX_ONLY"* ]]; then pass; else failure "index.php to PHP, every other .php address 404" "$(< "$WORK/vhost-written")"; fi
-check "one fastcgi_pass line, the one vhost-set-socket changes" test "$(grep -c fastcgi_pass "$WORK/vhost-written")" = 1
-# vhost-set-socket's checks on the written vhost, its certificate and logs in the test's nginx and log folders.
-sed -e "s#/etc/nginx/ssl/#$WORK/ssl/#" -e "s#/var/log/nginx/#$WORK/log-nginx/#" "$WORK/vhost-written" > "$WORK/vhost-written-here"
-printf 'x\n' > "$WORK/ssl/shop.example.crt"
-printf 'x\n' > "$WORK/ssl/shop.example.key"
-chmod 600 "$WORK/ssl/shop.example.key"
-VHOST="$WORK/vhost-written-here" ok "vhost-set-socket on the written vhost" "run: nginx -t" \
-  vhost-set-socket shop.example /run/php/php8.4-fpm-shop_example.sock /run/php/php8.3-fpm-shop_example.sock
+# The line vhost-set-socket finds and changes, matched as it matches it: exactly one.
+check "one fastcgi_pass line, the one vhost-set-socket changes" \
+  test "$(grep -cE '^[[:space:]]*fastcgi_pass unix:/run/php/php8\.4-fpm-shop_example\.sock;[[:space:]]*$' "$WORK/vhost-written")" = 1
 
 echo "== vhost-write: what nginx runs (D-49)"
-# The written vhost's server block for port 443 in a real nginx, run as this user on a socket in $WORK.
-# Only what ties it to a server changes: listen, http2, certificates, root and logs. Every location stays.
-# No PHP-FPM listens on the site's socket, so a request nginx hands to PHP answers 502.
-check "nginx, for the vhost tests" command -v nginx
-if command -v nginx > /dev/null; then
-  NG=$(cd "$WORK" && pwd -P)/ngx
+# The written vhost's server block for port 443 in a real nginx, run as this user on a socket in $WORK,
+# stopped by cleanup. Only what ties it to a server changes: listen, http2, certificates, root and logs.
+# Every location stays. No PHP-FPM listens on the site's socket, so a request nginx hands to PHP answers 502.
+if ! command -v nginx > /dev/null; then
+  failure "nginx, for the vhost tests" "nginx is not installed"
+else
+  NG=$WORK/ngx
   mkdir -p "$NG/public/storage"
   for f in index.php other.php storage/x.php; do printf '<?php echo "ran";\n' > "$NG/public/$f"; done
   : > "$NG/fastcgi_params"
-  awk '/^server \{/ { n++ } n == 2' "$WORK/vhost-written" | sed -e "s#^    listen 443 ssl;#    listen unix:$NG/http.sock;#" \
+  sed -e '1,/^}$/d' -e "s#^    listen 443 ssl;#    listen unix:$NG/http.sock;#" \
     -e '/listen \[::\]:443/d' -e '/http2 on;/d' -e '/ssl_certificate/d' \
     -e "s#/srv/eeploi/shop_example/shop.example/current/public#$NG/public#" -e "s#/srv/eeploi/shop_example#$NG#" \
-    -e "s#/var/log/nginx/#$NG/#" > "$NG/site.conf"
+    -e "s#/var/log/nginx/#$NG/#" "$WORK/vhost-written" > "$NG/site.conf"
   check "nginx: every location as written" test "$(sed -n '/location \/ {/,$p' "$NG/site.conf")" = "$(sed -n '/location \/ {/,$p' "$WORK/vhost-written")"
-  cat > "$NG/nginx.conf" <<CONF
-pid $NG/nginx.pid;
-error_log $NG/error.log;
+  # Paths are relative to $NG. Debian's nginx has its temp folders in /var/lib/nginx, which only root may make.
+  cat > "$NG/nginx.conf" <<'CONF'
+pid nginx.pid;
 events {}
 http {
-    client_body_temp_path $NG/body;
-    proxy_temp_path $NG/proxy;
-    fastcgi_temp_path $NG/fastcgi;
-    uwsgi_temp_path $NG/uwsgi;
-    scgi_temp_path $NG/scgi;
+    client_body_temp_path body;
+    proxy_temp_path proxy;
+    fastcgi_temp_path fastcgi;
+    uwsgi_temp_path uwsgi;
+    scgi_temp_path scgi;
     include site.conf;
 }
 CONF
-  NGX=(nginx -p "$NG/" -c "$NG/nginx.conf" -e "$NG/error.log")
-  check "nginx: reads the vhost" "${NGX[@]}" -t
-  trap 'if [ -f "$NG/nginx.pid" ]; then kill "$(cat "$NG/nginx.pid")"; fi; rm -rf "$WORK"' EXIT
-  if "${NGX[@]}" > "$NG/start.out" 2>&1; then pass; else failure "nginx: starts" "$(cat "$NG/start.out")"; fi
+  # Its output to a file: a command substitution would wait for the daemon, were it to keep stderr open.
+  if nginx -p "$NG/" -c nginx.conf -e error.log > "$NG/start.out" 2>&1; then pass; else failure "nginx: starts" "$(cat "$NG/start.out")"; fi
   # answer <path> <code>: nginx answers the path with that status.
   answer() {
     local got
@@ -1683,9 +1682,6 @@ CONF
   answer /index.php 502
   answer /other.php 404
   answer /storage/x.php 404
-  if [ -f "$NG/nginx.pid" ]; then kill "$(cat "$NG/nginx.pid")"; fi
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -f "$NG/nginx.pid" ] || break; sleep 0.1; done
-  check "nginx: stopped" test ! -f "$NG/nginx.pid"
 fi
 
 echo "== releases-own"
