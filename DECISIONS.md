@@ -419,3 +419,12 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Why:** which helper is installed, and what it takes, needs no root: both read nothing and change nothing. A caller that isn't root got "untrusted config" for a `helper.conf` that is fine, because the trust check (D-4) wants the file owned by whoever runs the helper.
 - **Accepted:** `self-update`'s check that the new file runs stops at `--version`, so none of the new file's code after it runs before it is installed: not the `helper.conf` parse, not the caller checks, not the rest of its top-level code. `version` ran through all of it before 1.7.0. A new file that fails there for this server passes `bash -n` and `--version` and is installed, and root then repairs the server by hand (D-16). A server on 1.6.0 goes to 1.8.0 through 1.7.0.
 - **Where:** `eeploi-helper`
+
+## D-49: vhost-write runs only index.php
+
+- **Kind:** decision
+- **Decided:** 2026-12-19, issue #51
+- **What:** the vhost `vhost-write` writes hands only `index.php` to PHP-FPM, with Laravel's own block (`location ~ ^/index\.php(/|$)`, `X-Powered-By` hidden). Every other address ending in `.php` answers 404 (`location ~ \.php$ { return 404; }`), so such a file is neither run nor served as text. The `index.php` block comes first: nginx takes the first regex location that matches. A vhost written before gets it the next time `vhost-write` runs for its site; there is no migration. A vhost adopted with `vhost-set-root` is not changed.
+- **Why:** with `location ~ \.php$` every `.php` file under `public/` ran as the site user, for example an upload an app stores under its client's file name in `storage/app/public`, which `public/storage` links to. A Laravel app needs only its front controller.
+- **Accepted:** an app with a second PHP entry file next to `index.php` stops working once its vhost is written again. Until then, and in an adopted vhost, every `.php` file still runs.
+- **Where:** `eeploi-helper`

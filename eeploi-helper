@@ -1502,6 +1502,7 @@ audit() {
 # vhost_conf <domain> <user> <socket>: eeploi's one vhost, HTTPS only behind Cloudflare, built here from
 # checked arguments. Root, certificate and log paths are fixed: logs go to /var/log/nginx, never into a
 # folder the caller can write (nginx opens log files as root).
+# D-49: PHP runs only index.php, Laravel's front controller; every other .php address answers 404.
 vhost_conf() {
   cat <<VHOST
 # Written by eeploi-helper (vhost-write). eeploi rewrites this file, do not edit.
@@ -1534,10 +1535,15 @@ server {
         try_files \$uri \$uri/ /index.php?\$query_string;
     }
 
-    location ~ \\.php\$ {
+    location ~ ^/index\\.php(/|\$) {
         fastcgi_pass unix:$3;
         fastcgi_param SCRIPT_FILENAME \$realpath_root\$fastcgi_script_name;
         include fastcgi_params;
+        fastcgi_hide_header X-Powered-By;
+    }
+
+    location ~ \\.php\$ {
+        return 404;
     }
 
     location ~ /\\.(?!well-known).* {
