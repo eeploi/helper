@@ -9,9 +9,11 @@ Before a pull request, run:
 
 ```bash
 bash -n eeploi-helper
-shellcheck eeploi-helper tests/run.sh tests/decisions.sh bin/release
+shellcheck eeploi-helper tests/run.sh tests/decisions.sh bin/release bin/subcommands
 bash tests/run.sh
 ```
+
+A new or changed subcommand also changes `--help` (`usage_text` in `eeploi-helper`). Then `bin/subcommands > SUBCOMMANDS.md`: the tests fail while the two differ.
 
 A choice made on purpose goes in [DECISIONS.md](../DECISIONS.md) as a new `D-n` entry, with a `# D-n: …` comment at the line it shapes. `tests/run.sh` checks that the two agree.
 

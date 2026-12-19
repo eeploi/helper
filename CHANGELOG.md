@@ -6,6 +6,12 @@ A pull request adds its line under Unreleased. The pull request that raises `VER
 
 ## Unreleased
 
+- Added: `eeploi-helper --version` and `eeploi-helper --help`, for any user, with or without sudo: the version, and the usage line with every subcommand and its arguments, one line each, by area. They run before `helper.conf` is read and before the caller check, read nothing, change nothing and go to no log. `SUBCOMMANDS.md` is made from `--help`.
+- Changed: a caller that isn't root is refused with `runs only through sudo, as the deploy user`, before `helper.conf` is read. It got `untrusted config` before, for a `helper.conf` that is fine. `first-boot` keeps its own message.
+- Changed: `self-update` checks the new file with `--version`, in place of `version`.
+- Changed: `version` is deprecated and goes in 1.8.0: use `--version`. Until then it still prints the version alone, as a 1.6.0 helper's `self-update` expects of the new file. A server on 1.6.0 updates to 1.7.0 before 1.8.0.
+- Changed: the README keeps the overview. How each part works moved to `docs/`, one page per area. The list of subcommands comes only from `--help` now, with a line on what each does: `SUBCOMMANDS.md` is made from it.
+
 ## 1.6.0
 
 A new server's first boot runs from the signed recipes release.

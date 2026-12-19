@@ -48,7 +48,7 @@ CALLER="${SUDO_USER:-}"
 # folder with the files kernel, uptime, failed, ss, df and meminfo, the output of uname -r, /proc/uptime,
 # systemctl --failed, ss, df and /proc/meminfo),
 # EEPLOI_HELPER_REBOOT_STATE for the file with the time of the last reboot server-reboot started,
-# EEPLOI_HELPER_UID for the user id first-boot checks (the tests never run as root).
+# EEPLOI_HELPER_UID for the user id the helper checks (the tests never run as root).
 ETC=/etc/eeploi
 NGINX_CONF=/etc/nginx/nginx.conf
 NGINX_LOGS=/var/log/nginx
@@ -121,6 +121,99 @@ closed() {
 # trusted <path>: a closed file in a closed folder.
 trusted() { closed -f "$1" && closed -d "$(dirname -- "$1")"; }
 
+# usage_text: what --help prints, every subcommand with its arguments and, after two spaces, what it
+# does, by area. SUBCOMMANDS.md is made from it (bin/subcommands), the one list of subcommands, and the
+# tests hold it to the dispatch below and its usage lines.
+usage_text() {
+  cat << 'EOF'
+usage: sudo eeploi-helper <subcommand> [arguments]
+       eeploi-helper --version | --help
+
+nginx and vhosts:
+  nginx-test                                           Tests nginx's config (nginx -t)
+  nginx-reload                                         Reloads nginx
+  vhost-write <domain> <user> <php-version>            Writes eeploi's vhost for a site user's domain
+  vhost-backup <domain>                                Copies the vhost aside, before a take-over
+  vhost-restore <domain>                               Puts that copy back
+  vhost-enable <domain>                                Links the vhost into sites-enabled
+  vhost-disable <domain>                               Removes that link
+  vhost-remove <domain>                                Removes the vhost and its link
+  vhost-set-root <domain> <old-root> <new-root>        Changes the vhost's root line
+  vhost-set-socket <domain> <from-socket> <to-socket>  Changes the vhost's PHP-FPM socket
+  vhost-set-cert <domain>                              Points the vhost to eeploi's certificate
+
+Certificates:
+  ssl-csr <name>                  Makes a private key, once, and prints a certificate request
+  ssl-write <name> < certificate  Writes the certificate from stdin
+  ssl-remove <name>               Removes a certificate and its key
+
+Site users:
+  site-user-create <user> <domain>  Makes the site user for a domain
+  run-as <user> < script            Runs the script from stdin as the site user
+  releases-own <user>               Gives the site's releases back to the site user
+
+PHP:
+  php-fpm-reload <version>         Reloads PHP-FPM for that version
+  php-pool-write <version> <user>  Writes the site's PHP-FPM pool
+
+Redis:
+  redis-create <user> [<mb>]  Prepares the site's own Redis, stopped
+  redis-start <user>          Starts it, also after a reboot
+  redis-stop <user>           Stops it and keeps it off
+
+Databases:
+  db-create <engine> <name> <user> <socket|password> [< password]  Creates a database and its user
+
+Workers and cron:
+  supervisor-write <program> <user> <directory> <processes> < command  Writes a Supervisor program
+  supervisor-remove <program>                                          Removes a Supervisor program
+  supervisor-remove-site <domain>                                      Removes the site's Supervisor programs
+  supervisor-pause <config>                                            Renames a Supervisor config to .paused
+  supervisor-resume <config>                                           Renames it back
+  supervisor-update                                                    Runs supervisorctl reread and update
+  cron-write <user> < line                                             Writes the site's schedule:run cron line
+  cron-remove <user>                                                   Removes that cron file
+
+Take-over:
+  crontab-remove-lines <domain> < lines      Takes the lines from stdin out of /etc/crontab
+  crontab-restore <domain>                   Puts those lines back
+  env-install <from-file> <to-file> <owner>  Copies a panel site's .env into the site user's home
+  storage-copy <from-dir> <to-dir> <owner>   Copies a panel site's storage folder into it
+
+Server:
+  firewall-close-22                Closes port 22, only on a server eeploi created
+  recipe-run <version> <provider>  Updates the server to a signed recipes release
+  first-boot <version> <provider>  Builds a new server at its first boot; root itself, never through sudo
+  server-report                    Shows what eeploi did and how the server is set up, as JSON
+  server-usage                     Shows how full the disks, memory and swap are, as JSON
+  server-reboot                    Reboots the server about 5 seconds after it answers
+
+The helper:
+  self-update <version>  Installs a newer signed release
+  version                Prints the version; deprecated: use --version, removed in 1.8.0
+EOF
+}
+
+# D-48: --version and --help are for anyone, before every check below. They read nothing and change
+# nothing, so they go to no log.
+case "${1:-}" in
+  --version|--help)
+    [ $# -eq 1 ] || fail "usage: eeploi-helper $1"
+    if [ "$1" = --version ]; then echo "$VERSION"; else usage_text; fi
+    exit 0 ;;
+esac
+
+# Who may call, checked before the config is read: the config check would call a root-owned
+# helper.conf untrusted for a caller that isn't root, as it isn't the caller's (D-4).
+if [ "${1:-}" = first-boot ]; then
+  # D-47: first-boot alone is for root itself, at the first boot, never through sudo (sudo sets
+  # SUDO_USER, and under the rule's env_reset (D-12) a caller can't clear it).
+  [ -z "$CALLER" ] && [ "$RUN_UID" = 0 ] || fail "first-boot runs as root itself, never through sudo"
+  CALLER=root
+elif [ "$RUN_UID" != 0 ]; then
+  # D-48: a caller that isn't root never came through the sudo rule.
+  fail "runs only through sudo, as the deploy user"
+fi
 
 # The deploy user: eeploi, or DEPLOY_USER from helper.conf. The file is parsed, never sourced.
 # recipes.conf names it too, by the same rule.
@@ -1856,15 +1949,8 @@ db_create_sql() {
   [ -z "$DB_TCP_GRANT" ] || echo "GRANT ALL PRIVILEGES ON \`$esc\`.* TO '$3'@'127.0.0.1';"
 }
 
-if [ "${1:-}" = first-boot ]; then
-  # D-47: first-boot alone is for root itself, at the first boot, never through sudo (sudo sets
-  # SUDO_USER, and under the rule's env_reset (D-12) a caller can't clear it).
-  [ -z "$CALLER" ] && [ "$RUN_UID" = 0 ] || fail "first-boot runs as root itself, never through sudo"
-  CALLER=root
-else
-  # D-2: only the deploy user, through sudo.
-  [ "$CALLER" = "$DEPLOY_USER" ] || fail "run through sudo as the deploy user $DEPLOY_USER"
-fi
+# D-2: only the deploy user, through sudo; first-boot's caller is root itself, checked above (D-47).
+[ "${1:-}" = first-boot ] || [ "$CALLER" = "$DEPLOY_USER" ] || fail "run through sudo as the deploy user $DEPLOY_USER"
 [ $# -ge 1 ] || fail "usage: eeploi-helper <subcommand> [arguments]"
 
 command=$1
@@ -1877,6 +1963,8 @@ shift
 
 # D-1: a fixed list of subcommands, each with checked arguments and one fixed action.
 case "$command" in
+  # Deprecated for --version, removed in 1.8.0. A 1.6.0 helper's self-update runs it on the new file
+  # and wants the version alone, on stdout and stderr together.
   version)
     echo "$VERSION" ;;
 
@@ -2533,7 +2621,7 @@ case "$command" in
       echo "run: ${fetch[*]} -o <download>/<file> <url>"
       echo "run: minisign ${VERIFY[*]} -P $PUBKEY -m <download>/eeploi-helper -x <download>/eeploi-helper.minisig"
       echo "run: bash -n <download>/eeploi-helper"
-      echo "check: <download>/eeploi-helper version = $1"
+      echo "check: <download>/eeploi-helper --version = $1"
       echo "install: $INSTALL_PATH (root:root 755)"
       exit 0
     fi
@@ -2547,7 +2635,8 @@ case "$command" in
     "$MINISIGN" "${VERIFY[@]}" -P "$PUBKEY" -m "$work/eeploi-helper" -x "$work/eeploi-helper.minisig" \
       || fail "signature check failed, nothing changed"
     bash -n "$work/eeploi-helper" || fail "the new helper is not valid bash, nothing changed"
-    got=$(env -i PATH="$PATH" SUDO_USER="$CALLER" bash "$work/eeploi-helper" version 2>&1) \
+    # D-48: --version, which every newer helper has; it runs before the new file's checks.
+    got=$(env -i PATH="$PATH" bash "$work/eeploi-helper" --version 2>&1) \
       || fail "the new helper does not run, nothing changed"
     [ "$got" = "$1" ] || fail "the new helper says version $got, expected $1, nothing changed"
     new=$(mktemp "$INSTALL_PATH.eeploi.XXXXXX")

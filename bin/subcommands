@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# bin/subcommands: prints SUBCOMMANDS.md, made from eeploi-helper --help. After a change to the help:
+#   bin/subcommands > SUBCOMMANDS.md
+# tests/run.sh fails when the file differs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+cat << 'EOF'
+# Subcommands
+
+Made by `bin/subcommands` from `eeploi-helper --help`: change the help, not this file. How each part works: [the docs](README.md#documentation).
+
+```
+EOF
+env -i PATH="$PATH" bash eeploi-helper --help
+echo '```'
