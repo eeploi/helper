@@ -1784,10 +1784,9 @@ check "jq, for the bin/release tests" command -v jq
 RKEY="$WORK/recipes-key"
 KEYGEN=(minisign -G -W)
 if grep -q '^-E ' <<< "$(minisign -h 2>&1)"; then KEYGEN+=(-E); fi
-"${KEYGEN[@]}" -p "$RKEY.pub" -s "$RKEY.sec" > /dev/null
-"${KEYGEN[@]}" -p "$RKEY-other.pub" -s "$RKEY-other.sec" > /dev/null
-for pub in "$RKEY.pub" "$RKEY-other.pub"; do
-  check "test key ${pub##*/}: Ed25519 (RW…), as the helper takes" grep -qxE 'RW[A-Za-z0-9+/]{54}' "$pub"
+for k in "$RKEY" "$RKEY-other"; do
+  "${KEYGEN[@]}" -p "$k.pub" -s "$k.sec" > /dev/null
+  check "test key ${k##*/}: Ed25519 (RW…), as the helper takes" grep -qxE 'RW[A-Za-z0-9+/]{54}' "$k.pub"
 done
 TEST_KEY=$(sed -n 2p "$RKEY.pub")
 sed "s#^RECIPES_PUBKEY=.*#RECIPES_PUBKEY='$TEST_KEY'#" "$HELPER" > "$WORK/recipes-helper"

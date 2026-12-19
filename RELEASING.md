@@ -10,7 +10,7 @@ For the owner. Signing always happens on your own machine, never in CI.
    minisign -G -E -p minisign.pub -s ~/.minisign/eeploi-helper.key
    ```
 
-   `-E` makes an Ed25519 key, the only kind the helper takes: minisign 2 makes an SLH-DSA key without it. minisign 0.11 has no `-E` and makes Ed25519 only, so leave it out there. Use a strong passphrase. `bin/release` reads the secret key from that path; set `HELPER_KEY` to another absolute path to use another.
+   `-E` (minisign 2) makes an Ed25519 key, the only kind the helper takes. minisign 0.11 has no `-E` and makes only Ed25519, so leave it out there. Use a strong passphrase. `bin/release` reads the secret key from that path; set `HELPER_KEY` to another absolute path to use another.
 2. Keep the secret key offline: on an encrypted disk, with a backup on the USB recovery kit. Never in this repo, GitHub, eeploi.com or a password manager that syncs to a server.
 3. Put the public key (the second line of `minisign.pub`, starting with `RW`) in three places:
    - `PUBKEY` near the top of `eeploi-helper`
