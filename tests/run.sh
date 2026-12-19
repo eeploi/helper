@@ -1779,9 +1779,16 @@ echo "== recipe-run: arguments and the recipes key"
 check "minisign, for the recipe-run tests" command -v minisign
 check "jq, for the bin/release tests" command -v jq
 # A test key pair for recipes releases, made here (never the real one), and a copy of the helper with it.
+# Ed25519, the only kind the helper takes: minisign 2 makes an SLH-DSA key unless -E asks for Ed25519;
+# minisign 0.11 has no -E and makes Ed25519 only.
 RKEY="$WORK/recipes-key"
-minisign -G -W -p "$RKEY.pub" -s "$RKEY.sec" > /dev/null
-minisign -G -W -p "$RKEY-other.pub" -s "$RKEY-other.sec" > /dev/null
+KEYGEN=(minisign -G -W)
+if grep -q '^-E ' <<< "$(minisign -h 2>&1)"; then KEYGEN+=(-E); fi
+"${KEYGEN[@]}" -p "$RKEY.pub" -s "$RKEY.sec" > /dev/null
+"${KEYGEN[@]}" -p "$RKEY-other.pub" -s "$RKEY-other.sec" > /dev/null
+for pub in "$RKEY.pub" "$RKEY-other.pub"; do
+  check "test key ${pub##*/}: Ed25519 (RW…), as the helper takes" grep -qxE 'RW[A-Za-z0-9+/]{54}' "$pub"
+done
 TEST_KEY=$(sed -n 2p "$RKEY.pub")
 sed "s#^RECIPES_PUBKEY=.*#RECIPES_PUBKEY='$TEST_KEY'#" "$HELPER" > "$WORK/recipes-helper"
 sed "s#^RECIPES_PUBKEY=.*#RECIPES_PUBKEY='RWQ-not-a-key'#" "$HELPER" > "$WORK/recipes-badkey-helper"
