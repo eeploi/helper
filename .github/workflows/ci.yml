@@ -26,6 +26,8 @@ jobs:
         run: command -v shellcheck || (sudo apt-get update && sudo apt-get install -y shellcheck)
       - name: Install minisign
         run: command -v minisign || (sudo apt-get update && sudo apt-get install -y minisign)
+      - name: Install nginx
+        run: command -v nginx || (sudo apt-get update && sudo apt-get install -y nginx)
       - name: shellcheck
         run: shellcheck eeploi-helper tests/run.sh tests/decisions.sh bin/release bin/subcommands
       - name: bash -n

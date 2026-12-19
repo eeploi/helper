@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Tests for eeploi-helper: bash -n, shellcheck (when installed) and many dry-run cases.
-# Needs minisign, for recipe-run's signatures with a test key. Never run as root: nothing here needs it.
+# Needs minisign, for recipe-run's signatures with a test key, and nginx, to run a written vhost as this
+# user. Never run as root: nothing here needs it.
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -1613,6 +1614,79 @@ paths_vhost "    add_header X-A '
     #'; include $WORK/open-dir/x.conf;"
 VHOST="$WORK/vhost-paths" refuse "a quote open over two lines" "a vhost line with an open quote can't be read safely" \
   vhost-set-root shop.example "$OLD_ROOT" /home/eeploi/shop.example/current/public
+
+echo "== vhost-write: only index.php runs (D-49)"
+# The vhost vhost-write writes, as a file: what its dry run prints before the write line, without the indent.
+ERR_TO=/dev/null call vhost-write shop.example shop_example 8.4
+sed -n '/^write: /q; s/^  //p' <<< "$OUT" > "$WORK/vhost-written"
+# index.php's block comes first: nginx takes the first regex location that matches.
+# shellcheck disable=SC2016 # nginx's own variables
+INDEX_ONLY='    location ~ ^/index\.php(/|$) {
+        fastcgi_pass unix:/run/php/php8.4-fpm-shop_example.sock;
+        fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+        include fastcgi_params;
+        fastcgi_hide_header X-Powered-By;
+    }
+
+    location ~ \.php$ {
+        return 404;
+    }'
+if [[ $(< "$WORK/vhost-written") == *"$INDEX_ONLY"* ]]; then pass; else failure "index.php to PHP, every other .php address 404" "$(< "$WORK/vhost-written")"; fi
+check "one fastcgi_pass line, the one vhost-set-socket changes" test "$(grep -c fastcgi_pass "$WORK/vhost-written")" = 1
+# vhost-set-socket's checks on the written vhost, its certificate and logs in the test's nginx and log folders.
+sed -e "s#/etc/nginx/ssl/#$WORK/ssl/#" -e "s#/var/log/nginx/#$WORK/log-nginx/#" "$WORK/vhost-written" > "$WORK/vhost-written-here"
+printf 'x\n' > "$WORK/ssl/shop.example.crt"
+printf 'x\n' > "$WORK/ssl/shop.example.key"
+chmod 600 "$WORK/ssl/shop.example.key"
+VHOST="$WORK/vhost-written-here" ok "vhost-set-socket on the written vhost" "run: nginx -t" \
+  vhost-set-socket shop.example /run/php/php8.4-fpm-shop_example.sock /run/php/php8.3-fpm-shop_example.sock
+
+echo "== vhost-write: what nginx runs (D-49)"
+# The written vhost's server block for port 443 in a real nginx, run as this user on a socket in $WORK.
+# Only what ties it to a server changes: listen, http2, certificates, root and logs. Every location stays.
+# No PHP-FPM listens on the site's socket, so a request nginx hands to PHP answers 502.
+check "nginx, for the vhost tests" command -v nginx
+if command -v nginx > /dev/null; then
+  NG=$(cd "$WORK" && pwd -P)/ngx
+  mkdir -p "$NG/public/storage"
+  for f in index.php other.php storage/x.php; do printf '<?php echo "ran";\n' > "$NG/public/$f"; done
+  : > "$NG/fastcgi_params"
+  awk '/^server \{/ { n++ } n == 2' "$WORK/vhost-written" | sed -e "s#^    listen 443 ssl;#    listen unix:$NG/http.sock;#" \
+    -e '/listen \[::\]:443/d' -e '/http2 on;/d' -e '/ssl_certificate/d' \
+    -e "s#/srv/eeploi/shop_example/shop.example/current/public#$NG/public#" -e "s#/srv/eeploi/shop_example#$NG#" \
+    -e "s#/var/log/nginx/#$NG/#" > "$NG/site.conf"
+  check "nginx: every location as written" test "$(sed -n '/location \/ {/,$p' "$NG/site.conf")" = "$(sed -n '/location \/ {/,$p' "$WORK/vhost-written")"
+  cat > "$NG/nginx.conf" <<CONF
+pid $NG/nginx.pid;
+error_log $NG/error.log;
+events {}
+http {
+    client_body_temp_path $NG/body;
+    proxy_temp_path $NG/proxy;
+    fastcgi_temp_path $NG/fastcgi;
+    uwsgi_temp_path $NG/uwsgi;
+    scgi_temp_path $NG/scgi;
+    include site.conf;
+}
+CONF
+  NGX=(nginx -p "$NG/" -c "$NG/nginx.conf" -e "$NG/error.log")
+  check "nginx: reads the vhost" "${NGX[@]}" -t
+  trap 'if [ -f "$NG/nginx.pid" ]; then kill "$(cat "$NG/nginx.pid")"; fi; rm -rf "$WORK"' EXIT
+  if "${NGX[@]}" > "$NG/start.out" 2>&1; then pass; else failure "nginx: starts" "$(cat "$NG/start.out")"; fi
+  # answer <path> <code>: nginx answers the path with that status.
+  answer() {
+    local got
+    got=$(curl -s -o /dev/null -w '%{http_code}' --unix-socket "$NG/http.sock" "http://shop.example$1")
+    if [ "$got" = "$2" ]; then pass; else failure "nginx: $1 answers $2" "got $got"; fi
+  }
+  answer / 502
+  answer /index.php 502
+  answer /other.php 404
+  answer /storage/x.php 404
+  if [ -f "$NG/nginx.pid" ]; then kill "$(cat "$NG/nginx.pid")"; fi
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do [ -f "$NG/nginx.pid" ] || break; sleep 0.1; done
+  check "nginx: stopped" test ! -f "$NG/nginx.pid"
+fi
 
 echo "== releases-own"
 ok "chown below the site's releases, from inside its folder, in one walk" "run: cd $SITE

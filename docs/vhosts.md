@@ -6,7 +6,7 @@ Paths must be inside an allowed home folder: see [Calling the helper](calling.md
 |---|---|
 | `nginx-test` | `nginx -t` |
 | `nginx-reload` | Reloads nginx |
-| `vhost-write <domain> <user> <php-version>` | Writes eeploi's vhost for the domain of that site user: HTTPS only, root `/srv/eeploi/<user>/<domain>/current/public`, certificate `/etc/nginx/ssl/<domain>.crt`, logs in `/var/log/nginx`, PHP through the site's own socket. nginx follows a link in the site only when the link and its target have the same owner (`disable_symlinks if_not_owner from=/srv/eeploi/<user>`) |
+| `vhost-write <domain> <user> <php-version>` | Writes eeploi's vhost for the domain of that site user: HTTPS only, root `/srv/eeploi/<user>/<domain>/current/public`, certificate `/etc/nginx/ssl/<domain>.crt`, logs in `/var/log/nginx`, PHP through the site's own socket for `index.php` only: every other address ending in `.php` answers 404 (D-49 in `DECISIONS.md`). A vhost written before changes only when it is written again. nginx follows a link in the site only when the link and its target have the same owner (`disable_symlinks if_not_owner from=/srv/eeploi/<user>`) |
 | `vhost-backup <domain>` | Copies the vhost and its SSL include to `/var/lib/eeploi/nginx/<domain>` (root only), before a take-over changes them |
 | `vhost-restore <domain>` | Puts that copy back |
 | `vhost-enable <domain>` | Links the vhost into `sites-enabled` |
