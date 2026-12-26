@@ -1733,12 +1733,15 @@ INI
 # root-owned. The socket and data live in the site's home.
 REDIS_TEMPLATE=/etc/systemd/system/eeploi-redis@.service
 
+# D-50: every site's Redis starts before Supervisor and stops after it. Ordering only, nothing that ties
+# one to the other.
 redis_unit() {
   cat <<'UNIT'
 # Written by eeploi-helper (redis-create). eeploi rewrites this file, do not edit.
 [Unit]
 Description=Redis of eeploi site user %i
 After=network.target
+Before=supervisor.service
 
 [Service]
 Type=notify

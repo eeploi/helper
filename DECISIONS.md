@@ -428,3 +428,12 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Why:** with `location ~ \.php$` every `.php` file under `public/` ran as the site user, for example an upload an app stores under its client's file name in `storage/app/public`, which `public/storage` links to. A Laravel app needs only its front controller.
 - **Accepted:** an app with a second PHP entry file next to `index.php` stops working once its vhost is written again. Until then, and in an adopted vhost, every `.php` file still runs.
 - **Where:** `eeploi-helper`
+
+## D-50: A site's Redis starts before Supervisor and stops after it
+
+- **Kind:** decision
+- **Decided:** 2026-12-26, issue #57
+- **What:** the template `redis-create` writes (`eeploi-redis@.service`) has `Before=supervisor.service` in `[Unit]`. At boot every site's Redis starts before Supervisor; at shutdown systemd stops Supervisor and its programs first, then each site's Redis. Ordering only: no `Requires=`, `Wants=`, `BindsTo=` or `PartOf=`, so restarting or stopping a site's Redis leaves Supervisor alone, and Supervisor still starts when a Redis fails. On a server without Supervisor the line does nothing. A server gets the new template the next time `redis-create` runs for any site, which rewrites the template when it differs; there is no migration.
+- **Why:** with no order between them, systemd stops both at once. A worker that reads Redis when it gets SIGTERM, such as Laravel Horizon's master, then can't stop: the read fails, it retries until it is killed, and the shutdown waits out `supervisor.service`'s stop timeout.
+- **Accepted:** until `redis-create` runs again on a server, its template has no order. Only Supervisor is ordered: any other service that reads a site's Redis still stops with it at once. At boot Supervisor waits until every site's Redis has started or failed: one that loads a large data set holds back every site's workers, at most for systemd's start timeout.
+- **Where:** `eeploi-helper`

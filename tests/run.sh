@@ -1845,6 +1845,30 @@ done
 refuse "redis-start extra argument" "usage" redis-start shop_example now
 refuse "redis-stop extra argument" "usage" redis-stop shop_example now
 
+echo "== redis-create: a site's Redis starts before Supervisor and stops after it (D-50)"
+# The template redis-create writes, as a file: what its dry run prints before its first write line, the
+# template's, without the indent.
+ERR_TO=/dev/null call redis-create shop_example
+sed -n '/^write: /q; s/^  //p' <<< "$OUT" > "$WORK/redis-unit"
+REDIS_UNIT_SECTION=$(sed -n '/^\[Unit\]$/,/^\[/p' "$WORK/redis-unit")
+if grep -qx 'Before=supervisor.service' <<< "$REDIS_UNIT_SECTION"; then pass; else
+  failure "redis unit: Before=supervisor.service in [Unit]" "$(< "$WORK/redis-unit")"; fi
+# Ordering only: nothing that pulls in, stops or restarts Supervisor with a site's Redis.
+if ! grep -qE '^(Requires|Requisite|Wants|BindsTo|PartOf|Upholds)=.*supervisor' "$WORK/redis-unit"; then pass; else
+  failure "redis unit: ordering only, nothing that ties it to Supervisor" "$(< "$WORK/redis-unit")"; fi
+# redis-create's own test before it writes the template, run with redis_unit against a file: an older
+# template (this one without Before=) is rewritten, the same one is left alone.
+{
+  sed -n '/^redis_unit() {$/,/^}$/p' "$HELPER"
+  grep -F "! redis_unit | cmp -s - \"${D}REDIS_TEMPLATE\"; then" "$WORK/redis-create.txt"
+  echo 'echo rewrite; else echo same; fi'
+} > "$WORK/redis-rewrite.sh"
+grep -vx 'Before=supervisor.service' "$WORK/redis-unit" > "$WORK/redis-unit-older"
+check "redis-create rewrites an older template" \
+  test "$(env -i PATH="$PATH" REDIS_TEMPLATE="$WORK/redis-unit-older" bash "$WORK/redis-rewrite.sh")" = rewrite
+check "redis-create leaves the same template alone" \
+  test "$(env -i PATH="$PATH" REDIS_TEMPLATE="$WORK/redis-unit" bash "$WORK/redis-rewrite.sh")" = same
+
 echo "== recipe-run: arguments and the recipes key"
 check "minisign, for the recipe-run tests" command -v minisign
 check "jq, for the bin/release tests" command -v jq

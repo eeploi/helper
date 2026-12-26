@@ -6,6 +6,8 @@ A pull request adds its line under Unreleased. The pull request that raises `VER
 
 ## Unreleased
 
+- Fixed: a site's Redis starts before Supervisor at boot and stops after it at shutdown (`Before=supervisor.service` in the template `redis-create` writes). With both stopped at once, a Horizon worker under Supervisor, which reads Redis when it stops, couldn't stop, and the shutdown waited out Supervisor's stop timeout. Ordering only: restarting a site's Redis leaves Supervisor alone. A server gets the new template the next time `redis-create` runs for any site.
+
 ## 1.7.0
 
 Tells anyone which helper is installed and what it takes, and runs only `index.php` in a site's vhost.
