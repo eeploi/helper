@@ -6,8 +6,17 @@ A pull request adds its line under Unreleased. The pull request that raises `VER
 
 ## Unreleased
 
-- Changed: every worker config `supervisor-write` writes has `stopasgroup=true` and `killasgroup=true`, as in Laravel's queue documentation. A stop, and the kill after `stopwaitsecs`, reach the worker's whole process group, so no child it started outlives it. A config written before changes when eeploi writes it again.
-- Fixed: a site's Redis starts before Supervisor at boot and stops after it at shutdown (`Before=supervisor.service` in the template `redis-create` writes). With both stopped at once, a Horizon worker under Supervisor, which reads Redis when it stops, couldn't stop, and the shutdown waited out Supervisor's stop timeout. Ordering only: restarting a site's Redis leaves Supervisor alone. A server gets the new template the next time `redis-create` runs for any site.
+## 1.7.1
+
+A site's Redis stops after Supervisor, and a worker's stop reaches its whole process group.
+
+### Changed
+
+- Every worker config `supervisor-write` writes has `stopasgroup=true` and `killasgroup=true`, as in Laravel's queue documentation. A stop, and the kill after `stopwaitsecs`, reach the worker's whole process group, so no child it started outlives it. A config written before changes when eeploi writes it again.
+
+### Fixed
+
+- A site's Redis starts before Supervisor at boot and stops after it at shutdown (`Before=supervisor.service` in the template `redis-create` writes). With both stopped at once, a Horizon worker under Supervisor, which reads Redis when it stops, couldn't stop, and the shutdown waited out Supervisor's stop timeout. Ordering only: restarting a site's Redis leaves Supervisor alone. A server gets the new template the next time `redis-create` runs for any site.
 
 ## 1.7.0
 
