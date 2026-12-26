@@ -506,6 +506,11 @@ IN=$'[program:eeploi-example.com-a]\ncommand=id\nuser=eeploi\nstdout_logfile=/et
 IN=$'id\nstdout_logfile=/etc/cron.d/x' refuse "supervisor extra line" "one line" supervisor-write eeploi-shop.example-a shop_example $SITE/current 1
 IN='php artisan horizon' ok "supervisor log in /var/log/supervisor" "stdout_logfile=/var/log/supervisor/eeploi/shop_example/eeploi-shop.example-a.log" supervisor-write eeploi-shop.example-a shop_example $SITE/current 1
 IN='php artisan horizon' ok "supervisor as the site user" "user=shop_example" supervisor-write eeploi-shop.example-a shop_example $SITE/current 1
+# A stop, and the kill after stopwaitsecs, reach the worker's whole process group (D-51).
+for line in stopasgroup=true killasgroup=true; do
+  IN='php artisan horizon' ok "supervisor stops the whole group: $line" $'\n'"  $line"$'\n' \
+    supervisor-write eeploi-shop.example-a shop_example $SITE/current 1
+done
 # storage-copy and env-install: root only reads from /home/ploi or /home/forge; the site user writes.
 refuse "storage from own home" "source must be in /home/ploi or /home/forge" storage-copy /home/eeploi/a/storage $SITE/storage shop_example
 refuse "env from own home" "source must be in /home/ploi or /home/forge" env-install /home/eeploi/a/.env $SITE/.env shop_example
