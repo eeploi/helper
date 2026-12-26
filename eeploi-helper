@@ -1555,6 +1555,7 @@ VHOST
 
 # supervisor_conf <program> <user> <directory> <processes> <command>: a worker config built here. Only
 # these keys; the log goes to the site's folder in /var/log/supervisor/eeploi (supervisord opens it as root).
+# D-51: a stop, and the kill after stopwaitsecs, reach the worker's whole process group.
 supervisor_conf() {
   cat <<CONF
 [program:$1]
@@ -1565,6 +1566,8 @@ user=$2
 numprocs=$4
 autostart=true
 autorestart=true
+stopasgroup=true
+killasgroup=true
 stopwaitsecs=3600
 redirect_stderr=true
 stdout_logfile=/var/log/supervisor/eeploi/$2/$1.log

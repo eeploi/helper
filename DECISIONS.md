@@ -437,3 +437,12 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Why:** with no order between them, systemd stops both at once. A worker that reads Redis when it gets SIGTERM, such as Laravel Horizon's master, then can't stop: the read fails, it retries until it is killed, and the shutdown waits out `supervisor.service`'s stop timeout.
 - **Accepted:** until `redis-create` runs again on a server, its template has no order. Only Supervisor is ordered: any other service that reads a site's Redis still stops with it at once. At boot Supervisor waits until every site's Redis has started or failed: one that loads a large data set holds back every site's workers, at most for systemd's start timeout.
 - **Where:** `eeploi-helper`
+
+## D-51: A worker's stop reaches its whole process group
+
+- **Kind:** decision
+- **Decided:** 2026-12-26, issue #59
+- **What:** every worker config `supervisor-write` writes has `stopasgroup=true` and `killasgroup=true`, as in Laravel's queue documentation. Supervisor sends the stop signal, and the SIGKILL after `stopwaitsecs`, to the worker's process group, not only to the process it started. Fixed, not a setting. Supervisor starts each process as the leader of a group of its own, so the signal reaches only that worker and the children it started. A config written before gets both the next time `supervisor-write` runs for that program; there is no migration.
+- **Why:** sent to the worker's own process alone, the stop never reaches a child it started. The child can outlive the worker: it keeps running after a restart, or is killed later, when Supervisor stops, without the grace time its parent had.
+- **Accepted:** every process in the group gets the signal at once, so a worker can't stop its children itself first, in its own order. A child that starts a group of its own (`setsid`) isn't reached. Until `supervisor-write` runs again for a program, its config keeps the old lines.
+- **Where:** `eeploi-helper`
