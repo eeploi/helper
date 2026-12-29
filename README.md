@@ -44,12 +44,11 @@ Anyone can run `eeploi-helper --version` and `eeploi-helper --help`, without sud
 
 ## Install by hand
 
-You need `curl` and `minisign` (`apt install minisign`).
+You need `curl` and `minisign` (`apt install minisign`). This installs the latest release.
 
 ```bash
-VERSION=1.0.2
-curl -fLO https://github.com/eeploi/helper/releases/download/v$VERSION/eeploi-helper
-curl -fLO https://github.com/eeploi/helper/releases/download/v$VERSION/eeploi-helper.minisig
+curl -fLO https://github.com/eeploi/helper/releases/latest/download/eeploi-helper
+curl -fLO https://github.com/eeploi/helper/releases/latest/download/eeploi-helper.minisig
 minisign -VHm eeploi-helper -P RWSoGWKrJHDJoknVaEcX3dz5ew9zWZPqae2Qn2d3M+SGxNBT99NZGiLA
 sudo install -o root -g root -m 755 eeploi-helper /usr/local/sbin/eeploi-helper
 ```
@@ -70,17 +69,17 @@ The release key is also in `eeploi-helper` itself (`PUBKEY`). Check that both ma
 bash tests/run.sh
 ```
 
-Plain bash and `minisign`: the `recipe-run` cases sign test releases with a key pair made for the run. Runs `bash -n`, `shellcheck` when installed, `tests/decisions.sh` (see [Decisions](#decisions)) and the dry-run cases. CI runs it on every push.
+It needs bash and `minisign`. It runs `bash -n`, `shellcheck` (when installed), the [decisions](#decisions) check and every dry-run case. The `recipe-run` cases sign their test releases with a key made for the run. CI runs it on every push.
 
 ## Security model
 
 - **Fixed actions.** Each subcommand does one thing. There is no way to pass a command.
-- **Checked input.** Domains, paths, versions, sockets and configs are checked against strict patterns. Paths must stay inside the allowed home folders, also after resolving links.
-- **One user per site.** Each site runs as its own Linux user, listed in a root-owned registry. The helper acts as a site user only after the site user check, and root writes nothing inside a site's home. The one exception, `releases-own`, only hands the site's releases back to the site user.
-- **Called through sudo.** The helper refuses to run unless `SUDO_USER` is an allowed user. The one exception is `first-boot`, which runs only as root itself (user id 0, no `SUDO_USER`) and only before a good run here. `--version` and `--help` are no subcommands: they run for anyone, before every check, and read nothing.
-- **Fixed environment.** The first line is `#!/bin/bash`, never a `bash` found on `PATH`. `PATH`, `TMPDIR`, `HOME` (`/root`), the locale (`LC_ALL=C`) and the umask are set by the helper, not taken from the caller. `curl` reads no curlrc.
+- **Checked input.** Domains, paths, versions, sockets and configs are checked against strict patterns. A path must stay inside an allowed home folder, also through a link.
+- **One user per site.** Each site runs as its own Linux user. Root writes nothing in a site's home; `releases-own` only gives the site user its releases back.
+- **Called through sudo.** The helper runs only through sudo, as the deploy user. The one exception is `first-boot`, which root runs itself, once per server.
+- **Fixed environment.** The helper sets its own `PATH`, `HOME`, `TMPDIR`, locale and umask. It runs `/bin/bash`, never a `bash` found on `PATH`.
 - **Signed releases.** Every release is signed with minisign. The helper only installs a release signed with the key built into it.
-- **Signed recipes.** `recipe-run` runs only steps from a recipes release signed with the recipes key built into the helper, each file checked against the signed manifest. The values come from a root-owned file on the server, never from the caller.
+- **Signed recipes.** `recipe-run` runs only a recipes release signed with the recipes key built into the helper. The values come from a root-owned file on the server, never from the caller.
 - **The signing key is offline.** It never touches GitHub or eeploi.com. A hacked eeploi.com or GitHub account still cannot ship a helper your server accepts.
 
 ## Decisions

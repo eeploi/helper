@@ -196,7 +196,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 
 - **Kind:** known limit
 - **Decided:** 2026-11-20, PR #19
-- **What:** a server built before the recipes wrote `/etc/eeploi/recipes.conf`, or one eeploi took over, has no such file, and `recipe-run` refuses it.
+- **What:** `recipe-run` refuses a server without `/etc/eeploi/recipes.conf`. A server eeploi took over has none.
 - **Why:** without the server's own values no step can run safely, and the helper doesn't guess them.
 - **Where:** `eeploi-helper`
 
@@ -222,7 +222,7 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Decided:** 2026-11-10, #3 (PR #2); 2026-11-13, #7 (PR #8); 2026-11-15, PR #14
 - **What:** `db-create … socket` is only for a site user. A user that exists keeps its way in: socket login is never switched to a password or back. A user that exists keeps its password and never gets a `127.0.0.1` user; only a new password user gets one.
 - **Why:** socket login trusts every process of that Linux user, so only a user that runs one site gets it. The password on stdin could be anyone's, so it never opens a way in to a user that is already there.
-- **Accepted:** a password user from 1.0.0 stays on `localhost` only.
+- **Accepted:** a password user on `localhost` only stays there.
 - **Where:** `eeploi-helper`
 
 ## D-26: Version tags and releases never change
@@ -370,9 +370,9 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 
 - **Kind:** decision
 - **Decided:** 2026-11-23, #24
-- **What:** every pool `php-pool-write` writes holds `php_admin_flag[session.upload_progress.enabled] = off`. Fixed, not a setting. A pool written before gets it the next time `php-pool-write` runs for its site; there is no migration.
+- **What:** every pool `php-pool-write` writes holds `php_admin_flag[session.upload_progress.enabled] = off`. Fixed, not a setting.
 - **Why:** the server turns it off for all of PHP, but it is a per-directory setting, so one line in a site's `.user.ini` would turn it back on for that site. A `php_admin_flag` can't be changed by `.user.ini` or `ini_set()`. Current frameworks don't use it: their upload progress comes from the browser.
-- **Accepted:** until `php-pool-write` runs again for a site, its pool stays unlocked. A pool the helper doesn't write (the stock pool, a panel's pool) has only the server-wide setting.
+- **Accepted:** a pool the helper doesn't write (the stock pool, a panel's pool) has only the server-wide setting.
 - **Where:** `eeploi-helper`
 
 ## D-44: server-report gives JSON only, takes no argument
@@ -399,7 +399,6 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 - **Decided:** 2026-12-05, 1.5.0
 - **What:** `/etc/eeploi/recipes.conf` names the server's provider in one line, `PROVIDER=<name>`, by the provider rule (D-21), once, like the other keys, and is refused without it. `recipe-run` refuses a provider argument that differs, before anything is downloaded. `server-report` shows it under `values` as `PROVIDER`, and runs the kept checks and probes only when they were kept for that provider (`not-run` otherwise, with the reason). Without a usable `recipes.conf` the report can't know the provider: the checks don't run (D-32), and the probes run as before.
 - **Why:** the server keeps a record of its own provider, written at first boot, that only root can change, so a caller can't run another provider's release on it, and the gap D-27 accepts is closed. Required, with no fallback: eeploi is in development and no server needs to keep working without the line.
-- **Accepted:** a `recipes.conf` written before its recipes named the provider is refused, as one without `PHP` is: such a server is rebuilt. A helper before this one refuses a `recipes.conf` with the line ("invalid line"), and this one refuses one without it, so the helper and the recipes release that writes the line go out together.
 - **Where:** `eeploi-helper`
 
 ## D-47: first-boot is for root itself, once per server
@@ -424,25 +423,25 @@ Choices made on purpose, and the risks and limits accepted with them, so an audi
 
 - **Kind:** decision
 - **Decided:** 2026-12-19, issue #51
-- **What:** the vhost `vhost-write` writes hands only `index.php` to PHP-FPM, with Laravel's own block (`location ~ ^/index\.php(/|$)`, `X-Powered-By` hidden). Every other address ending in `.php` answers 404 (`location ~ \.php$ { return 404; }`), so such a file is neither run nor served as text. The `index.php` block comes first: nginx takes the first regex location that matches. A vhost written before gets it the next time `vhost-write` runs for its site; there is no migration. A vhost adopted with `vhost-set-root` is not changed.
+- **What:** the vhost `vhost-write` writes hands only `index.php` to PHP-FPM, with Laravel's own block (`location ~ ^/index\.php(/|$)`, `X-Powered-By` hidden). Every other address ending in `.php` answers 404 (`location ~ \.php$ { return 404; }`), so such a file is neither run nor served as text. The `index.php` block comes first: nginx takes the first regex location that matches. A vhost adopted with `vhost-set-root` is not changed.
 - **Why:** with `location ~ \.php$` every `.php` file under `public/` ran as the site user, for example an upload an app stores under its client's file name in `storage/app/public`, which `public/storage` links to. A Laravel app needs only its front controller.
-- **Accepted:** an app with a second PHP entry file next to `index.php` stops working once its vhost is written again. Until then, and in an adopted vhost, every `.php` file still runs.
+- **Accepted:** an app with a second PHP entry file next to `index.php` doesn't work in a vhost `vhost-write` writes. In an adopted vhost, every `.php` file still runs.
 - **Where:** `eeploi-helper`
 
 ## D-50: A site's Redis starts before Supervisor and stops after it
 
 - **Kind:** decision
 - **Decided:** 2026-12-26, issue #57
-- **What:** the template `redis-create` writes (`eeploi-redis@.service`) has `Before=supervisor.service` in `[Unit]`. At boot every site's Redis starts before Supervisor; at shutdown systemd stops Supervisor and its programs first, then each site's Redis. Ordering only: no `Requires=`, `Wants=`, `BindsTo=` or `PartOf=`, so restarting or stopping a site's Redis leaves Supervisor alone, and Supervisor still starts when a Redis fails. On a server without Supervisor the line does nothing. A server gets the new template the next time `redis-create` runs for any site, which rewrites the template when it differs; there is no migration.
+- **What:** the template `redis-create` writes (`eeploi-redis@.service`) has `Before=supervisor.service` in `[Unit]`. At boot every site's Redis starts before Supervisor; at shutdown systemd stops Supervisor and its programs first, then each site's Redis. Ordering only: no `Requires=`, `Wants=`, `BindsTo=` or `PartOf=`, so restarting or stopping a site's Redis leaves Supervisor alone, and Supervisor still starts when a Redis fails. On a server without Supervisor the line does nothing.
 - **Why:** with no order between them, systemd stops both at once. A worker that reads Redis when it gets SIGTERM, such as Laravel Horizon's master, then can't stop: the read fails, it retries until it is killed, and the shutdown waits out `supervisor.service`'s stop timeout.
-- **Accepted:** until `redis-create` runs again on a server, its template has no order. Only Supervisor is ordered: any other service that reads a site's Redis still stops with it at once. At boot Supervisor waits until every site's Redis has started or failed: one that loads a large data set holds back every site's workers, at most for systemd's start timeout.
+- **Accepted:** only Supervisor is ordered: any other service that reads a site's Redis still stops with it at once. At boot Supervisor waits until every site's Redis has started or failed: one that loads a large data set holds back every site's workers, at most for systemd's start timeout.
 - **Where:** `eeploi-helper`
 
 ## D-51: A worker's stop reaches its whole process group
 
 - **Kind:** decision
 - **Decided:** 2026-12-26, issue #59
-- **What:** every worker config `supervisor-write` writes has `stopasgroup=true` and `killasgroup=true`, as in Laravel's queue documentation. Supervisor sends the stop signal, and the SIGKILL after `stopwaitsecs`, to the worker's process group, not only to the process it started. Fixed, not a setting. Supervisor starts each process as the leader of a group of its own, so the signal reaches only that worker and the children it started. A config written before gets both the next time `supervisor-write` runs for that program; there is no migration.
+- **What:** every worker config `supervisor-write` writes has `stopasgroup=true` and `killasgroup=true`, as in Laravel's queue documentation. Supervisor sends the stop signal, and the SIGKILL after `stopwaitsecs`, to the worker's process group, not only to the process it started. Fixed, not a setting. Supervisor starts each process as the leader of a group of its own, so the signal reaches only that worker and the children it started.
 - **Why:** sent to the worker's own process alone, the stop never reaches a child it started. The child can outlive the worker: it keeps running after a restart, or is killed later, when Supervisor stops, without the grace time its parent had.
-- **Accepted:** every process in the group gets the signal at once, so a worker can't stop its children itself first, in its own order. A child that starts a group of its own (`setsid`) isn't reached. Until `supervisor-write` runs again for a program, its config keeps the old lines.
+- **Accepted:** every process in the group gets the signal at once, so a worker can't stop its children itself first, in its own order. A child that starts a group of its own (`setsid`) isn't reached.
 - **Where:** `eeploi-helper`
